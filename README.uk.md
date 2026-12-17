@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">NetBird для Home Assistant</h1>
-<!-- netbird-doc-contract: {"release":"1.0.4","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.0.5","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 <p align="center">Стан peer-пристроїв і Networks NetBird Cloud або власного сервера у Home Assistant.</p>
 
 <p align="center">
@@ -21,7 +21,9 @@ NetBird для Home Assistant це незалежна read-only інтеграц
 
 ## Стан проєкту
 
-[Версія `1.0.4`](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.4) виправляє посилання на документацію в Home Assistant: тепер воно відкриває README та інструкцію налаштування цієї інтеграції. Українська й англійська інструкції встановлення тепер описують стандартний каталог HACS. Логіка моніторингу та всі наявні ідентифікатори сутностей залишаються незмінними.
+[Версія `1.0.5`](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.5) виправляє підрахунок підключених пірів і стан маршрутизації для групових маршрутизаторів із порожнім полем `peer`. Інтеграція позначає відсутні дати NetBird і дати за межами діапазону UTC як невідомі. Якщо пір ще не входив у систему, сенсор більше не показує дату входу в першому році нашої ери.
+
+**Доступні піри** показує кількість, яку повідомляє сервер. [Обробник списку пірів NetBird v0.85.1](https://github.com/netbirdio/netbird/blob/v0.85.1/management/server/http/handlers/peers/peers_handler.go) завжди передає нуль у цьому полі. В автоматизаціях не використовуйте нуль як доказ ізоляції пристрою.
 
 20 жовтня 2026 року інтеграцію [прийнято до стандартного каталогу HACS](https://github.com/hacs/default/pull/11339). Знайдіть **NetBird HA Monitor** безпосередньо в HACS або встановіть вручну.
 

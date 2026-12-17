@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">NetBird for Home Assistant</h1>
-<!-- netbird-doc-contract: {"release":"1.0.4","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.0.5","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 <p align="center">Monitor NetBird Cloud or self-hosted peers and Networks from Home Assistant.</p>
 
 <p align="center">
@@ -21,7 +21,9 @@ NetBird for Home Assistant is an independently maintained, read-only custom inte
 
 ## Project status
 
-[Version `1.0.4`](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.4) fixes the Home Assistant documentation link so it opens this integration's README and setup instructions. The English and Ukrainian installation guides now describe the HACS default catalog. Monitoring behavior and all existing entity identities remain unchanged.
+[Version `1.0.5`](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.5) fixes routing counts and availability for group routers with an empty `peer` field. It treats unset NetBird timestamps and values outside the UTC date range as unknown. A peer that has never logged in no longer shows a login in year 1.
+
+**Accessible peers** shows the count reported by the server. The [NetBird v0.85.1 bulk peer handler](https://github.com/netbirdio/netbird/blob/v0.85.1/management/server/http/handlers/peers/peers_handler.go) always supplies zero for this field. Avoid using zero as evidence of isolation in automations.
 
 The integration was [accepted into the HACS default catalog](https://github.com/hacs/default/pull/11339) on 20 October 2026. Find **NetBird HA Monitor** directly in HACS or install manually.
 

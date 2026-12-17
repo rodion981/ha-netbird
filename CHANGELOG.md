@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-17
+
+### Fixed
+
+- Resolve group routers with an empty `peer` field without treating it as a missing device.
+- Treat NetBird's Go zero time as unknown for peer timestamps, including last login.
+- Keep peer polling available when an optional timestamp overflows during UTC conversion.
+
+### Documentation
+
+- Explain why the bulk accessible peer count in NetBird v0.85.1 cannot establish isolation.
+
 ## [1.0.4] - 2026-10-20
 
 ### Fixed
@@ -124,6 +136,7 @@ All notable changes to this project are documented here. The project follows [Se
 - Requests use Home Assistant's shared async HTTP session and a 10-second timeout.
 - Logs and diagnostics exclude tokens, raw API responses, private addresses, and peer identities.
 
+[1.0.5]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.5
 [0.1.0]: https://github.com/rodion981/ha-netbird/releases/tag/v0.1.0
 [1.0.2]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.2
 [0.2.0]: https://github.com/rodion981/ha-netbird/releases/tag/v0.2.0

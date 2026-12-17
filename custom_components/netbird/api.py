@@ -445,7 +445,8 @@ def _parse_router(data: Mapping[str, Any], network_id: str) -> NetBirdRouter:
         id=_required_identifier(data, "router"),
         network_id=network_id,
         enabled=_required_bool(data, "enabled", "router"),
-        peer_id=_optional_string(data, "peer"),
+        # Group routers can serialize the unused concrete peer as "".
+        peer_id=_optional_string(data, "peer") or None,
         peer_group_ids=peer_group_ids,
     )
 
@@ -454,6 +455,10 @@ def _optional_timestamp(data: Mapping[str, Any], field: str) -> datetime | None:
     """Treat an invalid optional timestamp as unknown, not a bad snapshot."""
     try:
         value = _optional_datetime(data, field)
-    except NetBirdSchemaError:
+        if value is None:
+            return None
+        normalized = value.astimezone(UTC)
+    except NetBirdSchemaError, OverflowError:
         return None
-    return value.astimezone(UTC) if value is not None else None
+    # NetBird returns Go's zero time when a peer has never logged in.
+    return None if normalized == datetime.min.replace(tzinfo=UTC) else normalized

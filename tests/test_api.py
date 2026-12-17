@@ -32,6 +32,10 @@ from custom_components.netbird.models import (
     NetBirdResource,
     NetBirdRouter,
 )
+from custom_components.netbird.routing import (
+    count_connected_routing_peers,
+    resource_routing_available,
+)
 
 TOKEN = "test-pat-must-not-be-logged"
 
@@ -163,6 +167,22 @@ async def test_anonymized_live_bulk_shape_fixture(load_netbird_fixture: Any) -> 
         ),
     )
     assert len(session.requests) == 1
+
+
+@pytest.mark.parametrize("connected", [True, False])
+async def test_group_router_with_empty_peer(connected: bool) -> None:
+    """The Go API serializes the unused peer ID even for a group router."""
+    client, _ = make_client(
+        FakeResponse([{"id": "r", "enabled": True, "peer": "", "peer_groups": ["g"]}])
+    )
+    routers = await client.async_get_network_routers("network")
+    peers = (
+        NetBirdPeer("p", connected=connected, group_ids=("g",), groups_present=True),
+    )
+
+    assert routers[0].peer_id is None
+    assert count_connected_routing_peers(routers, peers) == int(connected)
+    assert resource_routing_available(True, routers, peers) is connected
 
 
 async def test_missing_optional_peer_fields_are_normalized() -> None:
@@ -389,14 +409,6 @@ async def test_invalid_peer_schema(payload: Any) -> None:
         await client.async_get_peers()
 
 
-@pytest.mark.parametrize("last_seen", ["not-a-timestamp", "2026-01-01", 123])
-async def test_invalid_optional_last_seen_is_unknown(last_seen: Any) -> None:
-    """An invalid last-seen value does not discard a valid peer snapshot."""
-    client, _ = make_client(FakeResponse([{"id": "peer", "last_seen": last_seen}]))
-
-    assert (await client.async_get_peers())[0].last_seen is None
-
-
 async def test_last_seen_with_offset_is_normalized_to_utc() -> None:
     """A valid offset timestamp represents the same UTC instant."""
     client, _ = make_client(
@@ -408,8 +420,18 @@ async def test_last_seen_with_offset_is_normalized_to_utc() -> None:
     )
 
 
-@pytest.mark.parametrize("field", ["created_at", "last_login"])
-@pytest.mark.parametrize("value", ["invalid", "2026-01-01", 123])
+@pytest.mark.parametrize("field", ["created_at", "last_login", "last_seen"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "invalid",
+        "2026-01-01",
+        123,
+        "0001-01-01T00:00:00Z",
+        "0001-01-01T00:00:00+02:00",
+        "9999-12-31T23:59:59-02:00",
+    ],
+)
 async def test_invalid_optional_peer_timestamps_are_unknown(
     field: str, value: Any
 ) -> None:
