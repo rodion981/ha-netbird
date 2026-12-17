@@ -28,6 +28,8 @@ from custom_components.netbird.models import (
 ROOT = Path(__file__).parents[1]
 DASHBOARD_EN = ROOT / "examples" / "netbird-dashboard.yaml"
 DASHBOARD_UK = ROOT / "examples" / "netbird-dashboard.uk.yaml"
+CARD_EN = ROOT / "examples" / "netbird-card.yaml"
+CARD_UK = ROOT / "examples" / "netbird-card.uk.yaml"
 
 
 def _dashboard(path: Path = DASHBOARD_EN) -> dict[str, Any]:
@@ -38,12 +40,12 @@ def _dashboard(path: Path = DASHBOARD_EN) -> dict[str, Any]:
 
 
 def _markdown_contents(dashboard: dict[str, Any]) -> list[str]:
-    """Return every native Markdown template from the Sections view."""
+    """Return the six Markdown bodies from the Sections view."""
     return [
         card["content"]
         for section in dashboard["views"][0]["sections"]
         for card in section["cards"]
-        if card["type"] == "markdown"
+        if card["type"] == "markdown" and not card.get("text_only")
     ]
 
 
@@ -52,9 +54,26 @@ def _markdown_contents(dashboard: dict[str, Any]) -> list[str]:
     [
         (
             DASHBOARD_EN,
-            ["Overview", "Peers", "Networks", "Network resources"],
+            [
+                "Overview",
+                "Networks",
+                "Network resources",
+                "Online peers",
+                "Offline peers",
+                "Warnings",
+            ],
         ),
-        (DASHBOARD_UK, ["Огляд", "Піри", "Мережі", "Мережеві ресурси"]),
+        (
+            DASHBOARD_UK,
+            [
+                "Огляд",
+                "Мережі",
+                "Мережеві ресурси",
+                "Піри онлайн",
+                "Піри офлайн",
+                "Попередження",
+            ],
+        ),
     ],
 )
 def test_dashboard_uses_native_dynamic_discovery(
@@ -68,7 +87,14 @@ def test_dashboard_uses_native_dynamic_discovery(
     assert view["type"] == "sections"
     assert view["max_columns"] == 2
     assert {card["type"] for card in cards} == {"heading", "markdown"}
-    assert [card["heading"] for card in cards if card["type"] == "heading"] == headings
+    assert [card["heading"] for card in cards if card["type"] == "heading"] == headings[
+        :3
+    ]
+    titles = [card["content"] for card in cards if card.get("text_only")]
+    assert len(titles) == 3
+    for title, label in zip(titles, headings[3:], strict=True):
+        assert label in title
+        assert "<ha-icon" in title
     assert "custom:auto-entities" not in source
     assert 'integration_entities("netbird")' in source
     assert "netbird_key" in source
@@ -89,7 +115,7 @@ def test_dashboard_uses_native_dynamic_discovery(
                 "No networks found",
                 "No network resources found",
             ),
-            "— / — peers connected",
+            "— / — · Connected peers",
         ),
         (
             DASHBOARD_UK,
@@ -98,7 +124,7 @@ def test_dashboard_uses_native_dynamic_discovery(
                 "Мереж не знайдено",
                 "Мережевих ресурсів не знайдено",
             ),
-            "— / — пірів підключено",
+            "— / — · Підключені піри",
         ),
     ],
 )
@@ -118,6 +144,7 @@ def test_dashboard_jinja_is_valid_and_empty_state_renders(
     for message in empty_messages:
         assert message in rendered
     assert overview in rendered
+    assert "<ha-alert" not in rendered
 
 
 async def test_dashboard_populated_sections_are_compact_and_operational(
@@ -155,6 +182,7 @@ async def test_dashboard_populated_sections_are_compact_and_operational(
         entry = MockConfigEntry(
             domain=DOMAIN,
             data={CONF_ACCOUNT_ID: account_id, CONF_API_TOKEN: "test-token"},
+            title="Home Lab",
             unique_id=account_id,
             version=2,
         )
@@ -166,13 +194,15 @@ async def test_dashboard_populated_sections_are_compact_and_operational(
         Template(content, hass).async_render(parse_result=False)
         for content in _markdown_contents(_dashboard(DASHBOARD_EN))
     )
-    assert "**🟢 1 / 1 peers connected" in rendered
+    assert "**🟢 1 / 1 · Connected peers" in rendered
     assert "Resources: **1 / 1 enabled" in rendered
     assert "Routers: **1 / 1 enabled" in rendered
-    assert "🟢 Online · **Demo peer**" in rendered
-    assert "`192.0.2.10` · Seen: 27 Sep" in rendered
-    assert "· Login: 27 Sep" in rendered
-    assert "Accessible: 1 · SSH: On · Ephemeral: Off · ⚠ Login expired" in rendered
+    assert "**Demo peer** · `192.0.2.10`" in rendered
+    assert "Last seen 27.09\u00a0·" in rendered
+    assert "· Login\u00a027.09\u00a0·" in rendered
+    assert "Accessible peers 1 · SSH" in rendered
+    assert "<strong>Demo peer</strong> · Login expired" in rendered
+    assert "Ephemeral" not in rendered
     assert "**Home LAN**" in rendered
     assert "Resources: **1/1** · Routers: **1/1**" in rendered
     assert "Connected routing peers: **1**" in rendered
@@ -184,26 +214,88 @@ async def test_dashboard_populated_sections_are_compact_and_operational(
         Template(content, hass).async_render(parse_result=False)
         for content in _markdown_contents(_dashboard(DASHBOARD_UK))
     )
-    assert "**🟢 1 / 1 пірів підключено" in rendered_uk
+    assert "**🟢 1 / 1 · Підключені піри" in rendered_uk
     assert "Ресурси: **1 / 1 увімкнено" in rendered_uk
-    assert "🟢 Онлайн · **Demo peer**" in rendered_uk
-    assert "Доступні піри: 1 · SSH: Так · Ефемерний: Ні" in rendered_uk  # noqa: RUF001
+    assert "**Demo peer** · `192.0.2.10`" in rendered_uk
+    assert "Доступні піри 1" in rendered_uk
+    assert "<strong>Demo peer</strong> · Термін входу минув" in rendered_uk
     assert "Ресурси: **1/1** · Маршрутизатори: **1/1**" in rendered_uk
     assert "Підключені піри маршрутизації: **1**" in rendered_uk
     assert "`192.0.2.0/24` · subnet · 🟢 Маршрутизується" in rendered_uk
+
+    for path in (CARD_EN, CARD_UK):
+        card = _dashboard(path)
+        assert card["type"] == "markdown"
+        assert card["title"] == "NetBird"
+        source = path.read_text(encoding="utf-8")
+        assert 'integration_entities("netbird")' in source
+        assert "binary_sensor.demo_peer_connection" not in source
+        template = Template(card["content"], hass)
+        template.ensure_valid()
+        rendered_card = template.async_render(parse_result=False)
+        assert "🟢 1 / 1" in rendered_card
+        assert "Demo peer" in rendered_card
+        assert "Home Lab" in rendered_card
+        assert rendered_card.count("1/1") == 2
 
     connection = hass.states.get("binary_sensor.demo_peer_connection")
     ip_address = hass.states.get("sensor.demo_peer_ip_address")
     assert connection is not None
     assert ip_address is not None
-    hass.states.async_set(connection.entity_id, "unavailable", connection.attributes)
+    registry_entities = er.async_get(hass)
+    peer_device = registry_entities.async_get(connection.entity_id)
+    assert peer_device is not None
+    diagnostics = {
+        "hostname": "lab-node",
+        "ipv6_address": "2001:db8:abcd:1234:abcd:1234:abcd:1234",
+        "dns_label": "lab-node.example",
+        "operating_system": "Linux",
+    }
+    for key, value in diagnostics.items():
+        diagnostic = registry_entities.async_get_or_create(
+            "sensor",
+            DOMAIN,
+            f"demo:{key}",
+            config_entry=entry,
+            device_id=peer_device.device_id,
+        )
+        hass.states.async_set(diagnostic.entity_id, value, {"netbird_key": key})
+    for path in (DASHBOARD_EN, DASHBOARD_UK):
+        peer_template = _markdown_contents(_dashboard(path))[3]
+        details = Template(peer_template, hass).async_render(parse_result=False)
+        for value in diagnostics.values():
+            assert value in details
+
+    dashboard = _dashboard(DASHBOARD_EN)
+    groups = _markdown_contents(dashboard)
+    counters = [
+        Template(card["content"], hass)
+        for card in dashboard["views"][0]["sections"][1]["cards"][:4:2]
+    ]
+
+    def check_counts(online: int, offline: int) -> None:
+        for template, count in zip(counters, (online, offline), strict=True):
+            assert template.async_render(parse_result=False).endswith(f"({count})")
+
+    check_counts(1, 0)
+    for state, label in (("unknown", "unknown"), ("unavailable", "unavailable")):
+        hass.states.async_set(connection.entity_id, state, connection.attributes)
+        online, offline, warnings = [
+            Template(group, hass).async_render(parse_result=False)
+            for group in groups[3:]
+        ]
+        check_counts(0, 0)
+        assert "Demo peer" not in online + offline
+        assert f"<strong>Demo peer</strong> · Connection {label}" in warnings
+    hass.states.async_set(connection.entity_id, "off", connection.attributes)
+    check_counts(0, 1)
     hass.states.async_set(ip_address.entity_id, "unavailable", ip_address.attributes)
     degraded = "\n".join(
         Template(content, hass).async_render(parse_result=False)
         for content in _markdown_contents(_dashboard(DASHBOARD_EN))
     )
-    assert "⚫ Unavailable · **Demo peer**" in degraded
-    assert "`Unavailable` · Seen: 27 Sep" in degraded
+    assert "**Demo peer** · `Unavailable`" in degraded
+    assert "Last seen 27.09" in degraded
 
     client.async_get_network_routers.side_effect = NetBirdTransportError("safe")
     await entry.runtime_data.topology_coordinator.async_refresh()
@@ -243,6 +335,9 @@ def test_dashboard_overview_keeps_accounts_and_unknown_values_separate(
     for account, values in (
         ("Office", {"peer_count": "7", "connected_peer_count": "3"}),
         ("Lab", {"peer_count": "4", "connected_peer_count": "unavailable"}),
+        ("Offline", {"peer_count": "7", "connected_peer_count": "0"}),
+        ("Empty", {"peer_count": "0", "connected_peer_count": "0"}),
+        ("Unknown", {"peer_count": "7", "connected_peer_count": "unknown"}),
     ):
         entry = MockConfigEntry(domain=DOMAIN, title=account, unique_id=account)
         entry.add_to_hass(hass)
@@ -261,11 +356,64 @@ def test_dashboard_overview_keeps_accounts_and_unknown_values_separate(
             )
             hass.states.async_set(entity.entity_id, value, {"netbird_key": key})
             sources[entity.entity_id] = {"domain": DOMAIN}
-    content = _markdown_contents(_dashboard(path))[0]
+    card_path = CARD_EN if path == DASHBOARD_EN else CARD_UK
+    contents = (
+        _markdown_contents(_dashboard(path))[0],
+        _dashboard(card_path)["content"],
+    )
     with patch("homeassistant.helpers.entity.entity_sources", return_value=sources):
-        rendered = Template(content, hass).async_render(parse_result=False)
-    assert "Office" in rendered
-    assert "Lab" in rendered
-    assert "3 / 7" in rendered
-    assert "Unavailable / 4" in rendered or "Недоступно / 4" in rendered
-    assert "3 / 4" not in rendered
+        for content in contents:
+            rendered = Template(content, hass).async_render(parse_result=False)
+            assert "Office" in rendered
+            assert "Lab" in rendered
+            assert "🟠 3 / 7" in rendered
+            assert "🔴 0 / 7" in rendered
+            assert "⚪ 0 / 0" in rendered
+            assert "⚫ Unavailable / 4" in rendered or "⚫ Недоступно / 4" in rendered
+            assert "❔" in rendered
+            assert "3 / 4" not in rendered
+
+
+@pytest.mark.parametrize("path", [CARD_EN, CARD_UK])
+def test_compact_card_limits_peers_per_account(hass: HomeAssistant, path: Path) -> None:
+    template = Template(_dashboard(path)["content"], hass)
+    assert "NetBird" in template.async_render(parse_result=False)
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+    sources: dict[str, dict[str, str]] = {}
+    for name, count in (("Office", 7), ("Lab", 1)):
+        entry = MockConfigEntry(domain=DOMAIN, title=name, unique_id=name)
+        entry.add_to_hass(hass)
+        for index in range(count + 1):
+            device = devices.async_get_or_create(
+                config_entry_id=entry.entry_id,
+                identifiers={(DOMAIN, f"{name}-{index}")},
+                name=f"{name} node {index}",
+            )
+            values = (
+                {"connected": "off" if index == 7 else "on"}
+                if index
+                else {
+                    "peer_count": str(count),
+                    "connected_peer_count": str(min(6, count)),
+                }
+            )
+            for key, state in values.items():
+                entity = entities.async_get_or_create(
+                    "binary_sensor" if index else "sensor",
+                    DOMAIN,
+                    f"{name}:{index}:{key}",
+                    config_entry=entry,
+                    device_id=device.id,
+                )
+                hass.states.async_set(entity.entity_id, state, {"netbird_key": key})
+                sources[entity.entity_id] = {"domain": DOMAIN}
+    with patch("homeassistant.helpers.entity.entity_sources", return_value=sources):
+        rendered = template.async_render(parse_result=False)
+    assert rendered.count("Office node") == 5
+    assert rendered.count("Lab node") == 1
+    assert rendered.index("Office node 7") < rendered.index("Office node 1")
+    assert "Office node 6" not in rendered
+    assert "—/—" not in rendered
+    assert "6 / 7" in rendered
+    assert "1 / 1" in rendered

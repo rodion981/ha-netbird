@@ -49,94 +49,29 @@ views:
                 {% if key == 'router_count' %}{% set overview.routers = entity_id %}{% endif %}
                 {% if key == 'enabled_router_count' %}{% set overview.enabled_routers = entity_id %}{% endif %}
               {% endfor %}
-              **🟢 {{ value(overview.connected) }} / {{ value(overview.peers) }} пірів підключено**
-
-              🌐 Мережі: **{{ value(overview.networks) }}**
-
-              📦 Ресурси: **{{ value(overview.enabled_resources) }} / {{ value(overview.resources) }} увімкнено**
-
-              🧭 Маршрутизатори: **{{ value(overview.enabled_routers) }} / {{ value(overview.routers) }} увімкнено**
-
-              {% endfor %}
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Піри
-            icon: mdi:lan-connect
-          - type: markdown
-            content: |-
-              {% set netbird_entities = integration_entities("netbird") %}
-              {% macro value(entity_id) -%}
-                {%- if not entity_id -%}—
-                {%- elif states(entity_id) == 'unavailable' -%}Недоступно
-                {%- elif states(entity_id) == 'unknown' -%}Невідомо
-                {%- else -%}{{ states(entity_id) }}
-                {%- endif -%}
-              {%- endmacro %}
-              {% macro short_time(entity_id) -%}
-                {%- if not entity_id -%}—
-                {%- elif states(entity_id) == 'unavailable' -%}Недоступно
-                {%- elif states(entity_id) == 'unknown' -%}Невідомо
-                {%- else -%}
-                  {%- set parsed = as_datetime(states(entity_id), none) -%}
-                  {{- as_local(parsed).strftime('%d %b %H:%M') if parsed else states(entity_id) -}}
-                {%- endif -%}
-              {%- endmacro %}
-              {% macro connection(entity_id) -%}
-                {%- if not entity_id -%}❔ Невідомо
-                {%- elif states(entity_id) == 'on' -%}🟢 Онлайн
-                {%- elif states(entity_id) == 'off' -%}⚪ Офлайн
-                {%- elif states(entity_id) == 'unavailable' -%}⚫ Недоступно
-                {%- else -%}❔ Невідомо
-                {%- endif -%}
-              {%- endmacro %}
-              {% macro toggle(entity_id) -%}
-                {%- if not entity_id -%}—
-                {%- elif states(entity_id) == 'on' -%}Так
-                {%- elif states(entity_id) == 'off' -%}Ні
-                {%- elif states(entity_id) == 'unavailable' -%}Недоступно
-                {%- else -%}Невідомо
-                {%- endif -%}
-              {%- endmacro %}
-              {% set peer_seeds = namespace(items=[]) %}
-              {% for entity_id in netbird_entities %}
-                {% if state_attr(entity_id, 'netbird_key') == 'connected' %}
-                  {% set peer_seeds.items = peer_seeds.items + [entity_id] %}
-                {% endif %}
-              {% endfor %}
-              {% set peer_rows = namespace(items=[]) %}
-              {% for seed in peer_seeds.items %}
-                {% set device = device_id(seed) %}
-                {% set row = namespace(connected=seed, ip=none, seen=none, login=none, accessible=none, ssh=none, ephemeral=none, expired=none, approval=none) %}
-                {% for entity_id in device_entities(device) %}
-                  {% set key = state_attr(entity_id, 'netbird_key') %}
-                  {% if key == 'ip_address' %}{% set row.ip = entity_id %}{% endif %}
-                  {% if key == 'last_seen' %}{% set row.seen = entity_id %}{% endif %}
-                  {% if key == 'last_login' %}{% set row.login = entity_id %}{% endif %}
-                  {% if key == 'accessible_peers' %}{% set row.accessible = entity_id %}{% endif %}
-                  {% if key == 'ssh_enabled' %}{% set row.ssh = entity_id %}{% endif %}
-                  {% if key == 'ephemeral' %}{% set row.ephemeral = entity_id %}{% endif %}
-                  {% if key == 'login_expired' %}{% set row.expired = entity_id %}{% endif %}
-                  {% if key == 'approval_required' %}{% set row.approval = entity_id %}{% endif %}
-                {% endfor %}
-                {% set warnings = namespace(items=[]) %}
-                {% if row.expired and is_state(row.expired, 'on') %}{% set warnings.items = warnings.items + ['⚠ Термін входу минув'] %}{% endif %}
-                {% if row.approval and is_state(row.approval, 'on') %}{% set warnings.items = warnings.items + ['⚠ Потрібне схвалення'] %}{% endif %}
-                {% set peer_name = (device_attr(device, 'name_by_user') or device_attr(device, 'name')) | default('Пір без назви', true) %}
-                {% set activity = '`' ~ value(row.ip) ~ '` · Востаннє онлайн: ' ~ short_time(row.seen) ~ ' · Вхід: ' ~ short_time(row.login) %}
-                {% set capabilities = 'Доступні піри: ' ~ value(row.accessible) ~ ' · SSH: ' ~ toggle(row.ssh) ~ ' · Ефемерний: ' ~ toggle(row.ephemeral) %}
-                {% if warnings.items %}{% set capabilities = capabilities ~ ' · ' ~ warnings.items | join(' · ') %}{% endif %}
-                {% set peer_rows.items = peer_rows.items + ['- ' ~ connection(row.connected) ~ ' · **' ~ peer_name ~ '**  \n  ' ~ activity ~ '  \n  ' ~ capabilities] %}
-              {% endfor %}
-              {% if peer_rows.items | count == 0 %}
-              _Пірів не знайдено._
+              {% set active = states(overview.connected) if overview.connected else 'unknown' %}
+              {% set total = states(overview.peers) if overview.peers else 'unknown' %}
+              {% if 'unavailable' in [active, total] %}
+                {% set dot = '⚫' %}
+              {% elif not is_number(active) or not is_number(total) %}
+                {% set dot = '❔' %}
+              {% elif total | int == 0 %}
+                {% set dot = '⚪' %}
+              {% elif active | int == 0 %}
+                {% set dot = '🔴' %}
               {% else %}
-              {{ peer_rows.items | join('\n\n') }}
+                {% set dot = '🟢' if active == total else '🟠' %}
               {% endif %}
+              **{{ dot }} {{ value(overview.connected) }} / {{ value(overview.peers) }} · Підключені піри**
 
-      - type: grid
-        cards:
+              <ha-icon icon="mdi:lan"></ha-icon> Мережі: **{{ value(overview.networks) }}**
+
+              <ha-icon icon="mdi:server-network"></ha-icon> Ресурси: **{{ value(overview.enabled_resources) }} / {{ value(overview.resources) }} увімкнено**
+
+              <ha-icon icon="mdi:router-network"></ha-icon> Маршрутизатори: **{{ value(overview.enabled_routers) }} / {{ value(overview.routers) }} увімкнено**
+
+              {% endfor %}
+
           - type: heading
             heading: Мережі
             icon: mdi:lan
@@ -168,17 +103,15 @@ views:
                   {% if key == 'enabled_router_count' %}{% set row.enabled_routers = entity_id %}{% endif %}
                 {% endfor %}
                 {% set network_name = (device_attr(device, 'name_by_user') or device_attr(device, 'name')) | default('Мережа без назви', true) %}
-                {% set details = 'Ресурси: **' ~ value(row.enabled_resources) ~ '/' ~ value(row.resources) ~ '** · Маршрутизатори: **' ~ value(row.enabled_routers) ~ '/' ~ value(row.routers) ~ '** · Підключені піри маршрутизації: **' ~ value(row.connected) ~ '**' %}
-                {% set network_rows.items = network_rows.items + ['- **' ~ network_name ~ '**  \n  ' ~ details] %}
+                {% set details = 'Ресурси: **' ~ value(row.enabled_resources) ~ '/' ~ value(row.resources) ~ '** · Маршрутизатори: **' ~ value(row.enabled_routers) ~ '/' ~ value(row.routers) ~ '**  \nПідключені піри маршрутизації: **' ~ value(row.connected) ~ '**' %}
+                {% set network_rows.items = network_rows.items + ['**' ~ network_name ~ '**  \n' ~ details] %}
               {% endfor %}
               {% if network_rows.items | count == 0 %}
               _Мереж не знайдено._
               {% else %}
-              {{ network_rows.items | join('\n\n') }}
+              {{ network_rows.items | sort | join('\n\n') }}
               {% endif %}
 
-      - type: grid
-        cards:
           - type: heading
             heading: Мережеві ресурси
             icon: mdi:server-network
@@ -224,11 +157,168 @@ views:
                 {% set resource_name = (device_attr(device, 'name_by_user') or device_attr(device, 'name')) | default('Ресурс без назви', true) %}
                 {% set network_name = (device_attr(parent, 'name_by_user') or device_attr(parent, 'name')) if parent else '—' %}
                 {% set details = '`' ~ value(row.address) ~ '` · ' ~ value(row.type) ~ ' · ' ~ route_status(row.enabled, row.routing) %}
-                {% set resource_rows.items = resource_rows.items + ['- **' ~ resource_name ~ '** · ' ~ network_name ~ '  \n  ' ~ details] %}
+                {% set resource_rows.items = resource_rows.items + ['**' ~ resource_name ~ '** · ' ~ network_name ~ '  \n' ~ details] %}
               {% endfor %}
               {% if resource_rows.items | count == 0 %}
               _Мережевих ресурсів не знайдено._
               {% else %}
-              {{ resource_rows.items | join('\n\n') }}
+              {{ resource_rows.items | sort | join('\n\n') }}
               {% endif %}
 
+      - type: grid
+        cards:
+          - type: markdown
+            text_only: true
+            content: |-
+              {% set peers = integration_entities("netbird")
+                 | select('is_state_attr', 'netbird_key', 'connected')
+                 | select('is_state', 'on') | list %}
+              ### <font color="#28a763"><ha-icon icon="mdi:lan-connect"></ha-icon></font> Піри онлайн ({{ peers | count }})
+          - type: markdown
+            content: |-
+              {% set netbird_entities = integration_entities("netbird") %}
+              {% macro value(entity_id) -%}
+                {%- if not entity_id -%}—
+                {%- elif states(entity_id) == 'unavailable' -%}Недоступно
+                {%- elif states(entity_id) == 'unknown' -%}Невідомо
+                {%- else -%}{{ states(entity_id) }}
+                {%- endif -%}
+              {%- endmacro %}
+              {% macro short_time(entity_id) -%}
+                {%- if not entity_id -%}—
+                {%- elif states(entity_id) == 'unavailable' -%}Недоступно
+                {%- elif states(entity_id) == 'unknown' -%}Невідомо
+                {%- else -%}
+                  {%- set parsed = as_datetime(states(entity_id), none) -%}
+                  {{- as_local(parsed).strftime('%d.%m\u00a0·\u00a0%H:%M') if parsed else states(entity_id) -}}
+                {%- endif -%}
+              {%- endmacro %}
+              {% set labels = {'ipv6_address': 'IPv6', 'hostname': 'Хост', 'dns_label': 'DNS', 'operating_system': 'ОС'} %}
+              {% set peers = namespace(items=[], found=false) %}
+              {% for seed in netbird_entities if state_attr(seed, 'netbird_key') == 'connected' %}
+                {% set peers.found = true %}
+                {% if is_state(seed, 'on') %}
+                  {% set device = device_id(seed) %}
+                  {% set name = device_attr(device, 'name_by_user') or device_attr(device, 'name') or 'NetBird' %}
+                  {% set row = namespace(ip=none, seen=none, login=none, extra=[], flags=[]) %}
+                  {% for entity in device_entities(device) %}
+                    {% set key = state_attr(entity, 'netbird_key') %}
+                    {% if key == 'ip_address' %}{% set row.ip = entity %}{% endif %}
+                    {% if key == 'last_seen' %}{% set row.seen = entity %}{% endif %}
+                    {% if key == 'last_login' %}{% set row.login = entity %}{% endif %}
+                    {% if key in labels %}
+                      {% set row.extra = row.extra + [labels[key] ~ ' · `' ~ value(entity) ~ '`'] %}
+                    {% elif key == 'ssh_enabled' and is_state(entity, 'on') %}
+                      {% set row.flags = row.flags + ['SSH'] %}
+                    {% elif key == 'ephemeral' and is_state(entity, 'on') %}
+                      {% set row.flags = row.flags + ['Ефемерний'] %}
+                    {% elif key == 'accessible_peers' and states(entity) | int(0) > 0 %}
+                      {% set row.flags = row.flags + ['Доступні піри ' ~ value(entity)] %}
+                    {% endif %}
+                  {% endfor %}
+                  {% set lines = ['**' ~ name ~ '** · `' ~ value(row.ip) ~ '`', 'Активність ' ~ short_time(row.seen) ~ ' · Вхід\u00a0' ~ short_time(row.login)] %}
+                  {% if row.flags %}{% set lines = lines + [row.flags | sort | join(' · ')] %}{% endif %}
+                  {% set peers.items = peers.items + [(name, (lines + row.extra | sort) | join('  \n'))] %}
+                {% endif %}
+              {% endfor %}
+              {% if not peers.found %}
+              _Пірів не знайдено._
+              {% elif not peers.items %}
+              _Немає підтверджених підключень._
+              {% else %}
+              {{ peers.items | sort(attribute=0) | map(attribute=1) | join('\n\n') }}
+              {% endif %}
+
+          - type: markdown
+            text_only: true
+            content: |-
+              {% set peers = integration_entities("netbird")
+                 | select('is_state_attr', 'netbird_key', 'connected')
+                 | select('is_state', 'off') | list %}
+              ### <font color="#9299a3"><ha-icon icon="mdi:lan-disconnect"></ha-icon></font> Піри офлайн ({{ peers | count }})
+          - type: markdown
+            content: |-
+              {% set netbird_entities = integration_entities("netbird") %}
+              {% macro value(entity_id) -%}
+                {%- if not entity_id -%}—
+                {%- elif states(entity_id) == 'unavailable' -%}Недоступно
+                {%- elif states(entity_id) == 'unknown' -%}Невідомо
+                {%- else -%}{{ states(entity_id) }}
+                {%- endif -%}
+              {%- endmacro %}
+              {% macro short_time(entity_id) -%}
+                {%- if not entity_id -%}—
+                {%- elif states(entity_id) == 'unavailable' -%}Недоступно
+                {%- elif states(entity_id) == 'unknown' -%}Невідомо
+                {%- else -%}
+                  {%- set parsed = as_datetime(states(entity_id), none) -%}
+                  {{- as_local(parsed).strftime('%d.%m\u00a0·\u00a0%H:%M') if parsed else states(entity_id) -}}
+                {%- endif -%}
+              {%- endmacro %}
+              {% set labels = {'ipv6_address': 'IPv6', 'hostname': 'Хост', 'dns_label': 'DNS', 'operating_system': 'ОС'} %}
+              {% set peers = namespace(items=[], found=false) %}
+              {% for seed in netbird_entities if state_attr(seed, 'netbird_key') == 'connected' %}
+                {% set peers.found = true %}
+                {% if is_state(seed, 'off') %}
+                  {% set device = device_id(seed) %}
+                  {% set name = device_attr(device, 'name_by_user') or device_attr(device, 'name') or 'NetBird' %}
+                  {% set row = namespace(ip=none, seen=none, login=none, extra=[], flags=[]) %}
+                  {% for entity in device_entities(device) %}
+                    {% set key = state_attr(entity, 'netbird_key') %}
+                    {% if key == 'ip_address' %}{% set row.ip = entity %}{% endif %}
+                    {% if key == 'last_seen' %}{% set row.seen = entity %}{% endif %}
+                    {% if key == 'last_login' %}{% set row.login = entity %}{% endif %}
+                    {% if key in labels %}
+                      {% set row.extra = row.extra + [labels[key] ~ ' · `' ~ value(entity) ~ '`'] %}
+                    {% elif key == 'ssh_enabled' and is_state(entity, 'on') %}
+                      {% set row.flags = row.flags + ['SSH'] %}
+                    {% elif key == 'ephemeral' and is_state(entity, 'on') %}
+                      {% set row.flags = row.flags + ['Ефемерний'] %}
+                    {% elif key == 'accessible_peers' and states(entity) | int(0) > 0 %}
+                      {% set row.flags = row.flags + ['Доступні піри ' ~ value(entity)] %}
+                    {% endif %}
+                  {% endfor %}
+                  {% set lines = ['**' ~ name ~ '** · `' ~ value(row.ip) ~ '`', 'Активність ' ~ short_time(row.seen) ~ ' · Вхід\u00a0' ~ short_time(row.login)] %}
+                  {% if row.flags %}{% set lines = lines + [row.flags | sort | join(' · ')] %}{% endif %}
+                  {% set peers.items = peers.items + [(name, (lines + row.extra | sort) | join('  \n'))] %}
+                {% endif %}
+              {% endfor %}
+              {% if not peers.found %}
+              _Пірів не знайдено._
+              {% elif not peers.items %}
+              _Немає підтверджених відключень._
+              {% else %}
+              {{ peers.items | sort(attribute=0) | map(attribute=1) | join('\n\n') }}
+              {% endif %}
+
+          - type: markdown
+            text_only: true
+            content: |-
+              ### <font color="#ef901b"><ha-icon icon="mdi:alert-circle-outline"></ha-icon></font> Попередження
+          - type: markdown
+            content: |-
+              {% set alerts = namespace(items=[], found=false) %}
+              {% for seed in integration_entities("netbird") if state_attr(seed, 'netbird_key') == 'connected' %}
+                {% set alerts.found = true %}
+                {% set device = device_id(seed) %}
+                {% set name = device_attr(device, 'name_by_user') or device_attr(device, 'name') or 'NetBird' %}
+                {% set issues = namespace(items=[]) %}
+                {% if not has_value(seed) %}
+                  {% set issues.items = ['Дані про з’єднання недоступні' if is_state(seed, 'unavailable') else 'Стан з’єднання невідомий'] %}
+                {% endif %}
+                {% for entity in device_entities(device) if is_state(entity, 'on') %}
+                  {% set key = state_attr(entity, 'netbird_key') %}
+                  {% if key == 'login_expired' %}{% set issues.items = issues.items + ['Термін входу минув'] %}{% endif %}
+                  {% if key == 'approval_required' %}{% set issues.items = issues.items + ['Потрібне схвалення'] %}{% endif %}
+                {% endfor %}
+                {% if issues.items %}
+                  {% set alerts.items = alerts.items + ['<strong>' ~ (name | e) ~ '</strong> · ' ~ issues.items | join(' · ')] %}
+                {% endif %}
+              {% endfor %}
+              {% if alerts.items %}
+              <ha-alert alert-type="warning">{{ alerts.items | sort | join('<br>') }}</ha-alert>
+              {% elif alerts.found %}
+              _Попереджень про піри немає._
+              {% else %}
+              _Немає даних про пірів._
+              {% endif %}

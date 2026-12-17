@@ -68,7 +68,13 @@ The **Connected peers** sensor counts confirmed connections. If none are confirm
 
 The **Accessible peers** sensor reports the server value. The [NetBird v0.85.1 peer list](https://github.com/netbirdio/netbird/blob/v0.85.1/management/server/http/handlers/peers/peers_handler.go) always supplies zero for this field. Do not use it to detect isolation.
 
-## Optional dashboard
+## Single card or full dashboard
+
+**For an existing dashboard**, copy the [English card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.yaml) or [Ukrainian card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.uk.yaml). Edit the dashboard, choose **Add card → Manual**, paste the entire YAML into the card editor and save. No manual `entity_id` settings are needed.
+
+The card lists up to five peers per account, prioritizing peers without a confirmed connection. Resource and router counts show enabled / total.
+
+**For a separate dashboard**, you can also enable IPv6, hostname, DNS label and OS sensors on a peer’s device page. Online and offline peers are sorted by name. Warnings include expired logins, pending approvals and unknown or unavailable connections. Only positive accessible-peer counts and enabled SSH or ephemeral flags are shown.
 
 Choose the [English YAML](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-dashboard.yaml) or [Ukrainian YAML](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-dashboard.uk.yaml). Create a **new, empty dashboard**, enter edit mode and choose **⋮ → Raw configuration editor**. Paste the raw YAML and save. Pasting the file into an existing dashboard replaces its configuration.
 

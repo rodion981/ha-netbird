@@ -1,0 +1,77 @@
+type: markdown
+title: NetBird
+card_size: 5
+content: |-
+  {% set netbird_entities = integration_entities("netbird") %}
+  {% macro value(entity_id) -%}
+    {%- if not entity_id -%}—
+    {%- elif states(entity_id) == 'unavailable' -%}Unavailable
+    {%- elif states(entity_id) == 'unknown' -%}Unknown
+    {%- else -%}{{ states(entity_id) }}
+    {%- endif -%}
+  {%- endmacro %}
+  {% set accounts = namespace(seeds=[], devices=[]) %}
+  {% for entity_id in netbird_entities %}
+    {% set device = device_id(entity_id) %}
+    {% if device and device not in accounts.devices and state_attr(entity_id, 'netbird_key') in ['peer_count', 'connected_peer_count', 'network_count'] %}
+      {% set accounts.devices = accounts.devices + [device] %}
+      {% set accounts.seeds = accounts.seeds + [entity_id] %}
+    {% endif %}
+  {% endfor %}
+  {% for seed in accounts.seeds %}
+  {% set device = device_id(seed) %}
+  ### {{ device_attr(device, 'name_by_user') or config_entry_attr(config_entry_id(seed), 'title') or device_attr(device, 'name') }}
+
+  {% set overview = namespace(peers=none, connected=none, networks=none, resources=none, enabled_resources=none, routers=none, enabled_routers=none) %}
+  {% for entity_id in device_entities(device) %}
+    {% set key = state_attr(entity_id, 'netbird_key') %}
+    {% if key == 'peer_count' %}{% set overview.peers = entity_id %}{% endif %}
+    {% if key == 'connected_peer_count' %}{% set overview.connected = entity_id %}{% endif %}
+    {% if key == 'network_count' %}{% set overview.networks = entity_id %}{% endif %}
+    {% if key == 'resource_count' %}{% set overview.resources = entity_id %}{% endif %}
+    {% if key == 'enabled_resource_count' %}{% set overview.enabled_resources = entity_id %}{% endif %}
+    {% if key == 'router_count' %}{% set overview.routers = entity_id %}{% endif %}
+    {% if key == 'enabled_router_count' %}{% set overview.enabled_routers = entity_id %}{% endif %}
+  {% endfor %}
+  {% set active = states(overview.connected) if overview.connected else 'unknown' %}
+  {% set total = states(overview.peers) if overview.peers else 'unknown' %}
+  {% if 'unavailable' in [active, total] %}
+    {% set dot = '⚫' %}
+  {% elif not is_number(active) or not is_number(total) %}
+    {% set dot = '❔' %}
+  {% elif total | int == 0 %}
+    {% set dot = '⚪' %}
+  {% elif active | int == 0 %}
+    {% set dot = '🔴' %}
+  {% else %}
+    {% set dot = '🟢' if active == total else '🟠' %}
+  {% endif %}
+  **{{ dot }} {{ value(overview.connected) }} / {{ value(overview.peers) }} · Connected peers**
+
+  {% if overview.networks %}Networks **{{ value(overview.networks) }}**{% endif %}
+  {% if overview.resources or overview.enabled_resources %}Resources **{{ value(overview.enabled_resources) }}/{{ value(overview.resources) }}**{% endif %}
+  {% if overview.routers or overview.enabled_routers %}Routers **{{ value(overview.enabled_routers) }}/{{ value(overview.routers) }}**{% endif %}
+
+  {% set entry = config_entry_id(seed) %}
+  {% set peers = namespace(other=[], online=[]) %}
+  {% for entity_id in netbird_entities if state_attr(entity_id, 'netbird_key') == 'connected' and config_entry_id(entity_id) == entry %}
+    {% set peer = device_id(entity_id) %}
+    {% set name = device_attr(peer, 'name_by_user') or device_attr(peer, 'name') or 'NetBird' %}
+    {% set state = states(entity_id) %}
+    {% set status = {'on': '🟢 Online', 'off': '⚪ Offline', 'unavailable': '⚫ Unavailable'}.get(state, '❔ Unknown') %}
+    {% set line = '- **' ~ name ~ '** · ' ~ status %}
+    {% if state == 'on' %}
+      {% set peers.online = peers.online + [line] %}
+    {% else %}
+      {% set peers.other = peers.other + [line] %}
+    {% endif %}
+  {% endfor %}
+  {% set rows = (peers.other | sort) + (peers.online | sort) %}
+  {{ rows[:5] | join('\n') }}
+  {% if rows | count > 5 %}
+
+  _More peers: {{ rows | count - 5 }}_
+  {% endif %}
+  {% else %}
+  _No NetBird account sensors found._
+  {% endfor %}
