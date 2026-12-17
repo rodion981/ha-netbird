@@ -13,6 +13,10 @@ Monitor **NetBird Cloud** or a **self-hosted NetBird server** from Home Assistan
 
 This community integration is read-only. It does not join Home Assistant to your VPN, change NetBird settings or test traffic between devices.
 
+![NetBird dashboard showing three connected peers, network routing and an expired login](https://raw.githubusercontent.com/rodion981/ha-netbird/main/docs/screenshots/dashboard-en.png)
+
+_Home Assistant dashboard with demo data_
+
 ## Before you start
 
 - **Home Assistant 2026.9.3 or later.** The built-in Marketplace requires 2026.11 or later.
@@ -73,6 +77,8 @@ The **Accessible peers** sensor reports the server value. The [NetBird v0.85.1 p
 **For an existing dashboard**, copy the [English card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.yaml) or [Ukrainian card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.uk.yaml). Edit the dashboard, choose **Add card → Manual**, paste the entire YAML into the card editor and save. No manual `entity_id` settings are needed.
 
 The card lists up to five peers per account, prioritizing peers without a confirmed connection. Resource and router counts show enabled / total.
+
+<img src="https://raw.githubusercontent.com/rodion981/ha-netbird/main/docs/screenshots/card-en.png" width="420" alt="Standalone NetBird card showing account totals and peer status with demo data">
 
 **For a separate dashboard**, you can also enable IPv6, hostname, DNS label and OS sensors on a peer’s device page. Online and offline peers are sorted by name. Warnings include expired logins, pending approvals and unknown or unavailable connections. Only positive accessible-peer counts and enabled SSH or ephemeral flags are shown.
 
