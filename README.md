@@ -1,131 +1,124 @@
-<p align="center">
-  <img src="custom_components/netbird/brand/icon.png" alt="NetBird" width="180">
-</p>
-
-<h1 align="center">NetBird for Home Assistant</h1>
+<!-- ha-marketplace:exclude-start -->
 <!-- netbird-doc-contract: {"release":"1.0.6","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
-<p align="center">Monitor NetBird Cloud or self-hosted peers and Networks from Home Assistant.</p>
+# NetBird HA Monitor
 
-<p align="center">
-  <a href="https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml"><img src="https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License"></a>
-</p>
+<img align="right" src="custom_components/netbird/brand/icon.png" width="56" alt="NetBird">
 
-[**English**](README.md) | [Українською](README.uk.md)
+[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.0.6](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6) · [MIT](LICENSE)
+<!-- ha-marketplace:exclude-end -->
 
-<p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=rodion981&amp;repository=ha-netbird&amp;category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open NetBird HA Monitor in HACS"></a>
-</p>
+**English** · [Українською](https://github.com/rodion981/ha-netbird/blob/main/README.uk.md)
 
-NetBird for Home Assistant is an independently maintained, read-only custom integration for [NetBird](https://netbird.io/), using either NetBird Cloud or an explicit self-hosted HTTPS endpoint. It shows account and peer status plus current Networks, Resources, and Routers topology from the Management API. A peer marked connected is connected to the Management Service; this does **not** prove end-to-end VPN reachability.
+Monitor **NetBird Cloud** or a **self-hosted NetBird server** from Home Assistant. See which peers are connected, when they were last seen and which network resources have a connected routing peer.
 
-## Project status
+This community integration is read-only. It does not join Home Assistant to your VPN, change NetBird settings or test traffic between devices.
 
-[Version `1.0.6`](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6) protects device registry entries from cleanup on partial or duplicate data, speeds up peer and resource lookups, and improves rate-limit handling. If no connection is confirmed and at least one peer has no connection state, the connected peer count now shows `unknown` instead of zero.
+## Before you start
 
-**Accessible peers** shows the count reported by the server. The [NetBird v0.85.1 bulk peer handler](https://github.com/netbirdio/netbird/blob/v0.85.1/management/server/http/handlers/peers/peers_handler.go) always supplies zero for this field. Avoid using zero as evidence of isolation in automations.
+- **Home Assistant 2026.9.3 or later.** The built-in Marketplace requires 2026.11 or later.
+- **A NetBird personal access token (PAT)** with read access to the account, peers, networks, resources and routers. In the NetBird dashboard, open **Users**, select your user, then **Access Tokens → Create Access Token**. Copy the token and keep it private.
+- **Self-hosted only.** Home Assistant must be able to reach your NetBird Management API over HTTPS.
 
-The integration was [accepted into the HACS default catalog](https://github.com/hacs/default/pull/11339) on 20 October 2026. Find **NetBird HA Monitor** directly in HACS or install manually.
+<!-- ha-marketplace:exclude-start -->
+## Install
 
-## Features
+### Home Assistant 2026.11 and later
 
-- One Cloud or self-hosted account per configuration entry, authenticated by personal access token (PAT).
-- One coordinated peer list poll every 60 seconds; new peers appear without a reload.
-- Account sensors: peer, network, resource, and router totals.
-- Peer states: connection, last seen, IP address, accessible peers, last login, SSH, ephemeral, login expired, and approval required when supplied by the API.
-- Optional peer diagnostics disabled by default: IPv6 address, hostname, DNS label, and operating system.
-- Current NetBird **Networks**, Resources, and Routers with per-network summaries and resource devices. Deprecated legacy Routes are intentionally excluded.
-- Group-aware Network routing summaries plus a per-resource **Routing available** state that never claims end-to-end reachability.
-- Independent topology polling every five minutes with at most six nested requests in flight. A refresh costs `1 + 2N` API requests for `N` networks.
-- Redacted aggregate diagnostics and a Repair when stale peer cleanup is blocked.
-- English and Ukrainian interface translations.
+[Open NetBird HA Monitor in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=rodion981&repository=ha-netbird&category=integration)
 
-Cloud uses the fixed `https://api.netbird.io` origin. Self-hosted setup requires an explicit HTTPS API origin, an optional separate HTTPS dashboard origin, and optionally a PEM CA bundle. HTTP, disabled TLS verification, URL path prefixes, redirects, mTLS, discovery, MSP/multi-tenant selection, legacy Routes, write actions, traffic metrics, and VPN path tests are not supported.
+1. Go to **Settings → Marketplace** and search for **NetBird HA Monitor** or `rodion981/ha-netbird`.
+2. Choose **Install**, review the version and community notice, then confirm.
+3. Continue in the setup dialog. If Home Assistant requests a restart, follow the prompt first.
 
-## Installation
+### Home Assistant 2026.9.3 through 2026.10.x
 
-Requires Home Assistant `2026.9.3` or newer and a PAT able to read the account, peers, Networks, Resources, and Routers. A self-hosted server must expose the same consumed Management API contract over HTTPS. Home Assistant supplies its own Python runtime. Development requires Python `3.14.2` or newer.
+[Open the repository in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=rodion981&repository=ha-netbird&category=integration). Search for **NetBird HA Monitor**, select **Download** and restart Home Assistant.
 
-### HACS
+The integration is in the [default catalog](https://github.com/hacs/default/pull/11339). If it is missing from an older HACS catalog, use **HACS → ⋮ → Custom repositories** and enter the [repository URL](https://github.com/rodion981/ha-netbird) under **Integration**.
 
-Use the HACS button above or:
+### Manual installation
 
-1. Open **HACS** and search for **NetBird HA Monitor**.
-2. Open the integration and select **Download**.
-3. Restart Home Assistant.
-4. Open **Settings > Devices & services > Add integration**, select **NetBird HA Monitor**, choose Cloud or self-hosted, and enter the requested connection data.
+Download a [release](https://github.com/rodion981/ha-netbird/releases), extract it and copy the `netbird` folder from `custom_components` into your own `custom_components` directory (under `/config` on HAOS). Check that `manifest.json` is directly inside `netbird`. Restart Home Assistant. Use one installation method at a time.
+<!-- ha-marketplace:exclude-end -->
 
-The button opens HACS; downloading and setting up the integration remain separate steps. If HACS cannot access the repository, install manually.
+## Connect your account
 
-If the integration is not yet visible in your catalog, open **HACS > ⋮ > Custom repositories**, add `https://github.com/rodion981/ha-netbird` as **Integration**, and continue from the download step above. Existing HACS installations can continue using the normal update flow.
+If setup did not open automatically, go to **Settings → Devices & services → Add integration** and search for **NetBird HA Monitor**.
 
-### Dashboard example
+- **NetBird Cloud** uses `https://api.netbird.io`. Enter your PAT.
+- **Self-hosted NetBird** requires the API origin, for example `https://nb.example:8443`, and your PAT. Leave off `/api` and any path, query or fragment. Use the final HTTPS address because redirects are rejected.
+- **Optional self-hosted settings** include a separate dashboard origin for device links and a PEM CA certificate bundle for a private certificate authority. Never paste a private key. Private LAN and IPv6 ULA addresses are supported. Loopback, link-local, unspecified and multicast addresses are blocked.
 
-The [English NetBird dashboard](examples/netbird-dashboard.yaml) and [Ukrainian version](examples/netbird-dashboard.uk.yaml) are responsive native Sections views with separate Overview, Peers, Networks, and Resources cards. They discover entities through the integration and stable `netbird_key`, so they do not depend on generated entity IDs or peer names.
+Each entry represents one account. Multiple accounts are supported. You cannot add the same account twice or switch an existing entry between Cloud and self-hosted. Setup checks the account and peers. Self-hosted setup also checks the network list and the resources and routers of each returned network.
 
-1. Create an empty dashboard in Home Assistant.
-2. Open its **Raw configuration editor** and paste the example YAML.
+## What you can monitor
 
-The dashboard demonstrates the main account counts, peer connectivity, IP address, activity timestamps, accessibility, SSH and ephemeral state, network capacity, and resource routing availability. It uses wrapping summaries instead of wide tables and formats timestamps in concise local time. Missing entities render as `—`; unknown and unavailable remain distinct from `false` and zero. It requires no third-party dashboard card. Each account has a separate overview, and user-defined device names take precedence. To update an existing dashboard, replace its example YAML separately from the integration update.
+- **Account** · Total and connected peers, networks, total and enabled resources, total and enabled routers.
+- **Peer** · Connection, last seen, IP address, accessible peers, last login, SSH, ephemeral status, login expiry and approval required when supplied. Enable IPv6, hostname, DNS label and operating system on the device page if needed.
+- **Network** · Total and enabled resources and routers, plus the number of connected routing peers. A peer selected directly and through groups counts once.
+- **Resource** · Address, type, enabled status and **Routing available**.
 
-Home Assistant device pages link to the matching dashboard page only when a dashboard origin is known: `/peers` for the account, `/peer?id=<peer-id>`, `/network?id=<network-id>`, or `/network?id=<network-id>&resource=<resource-id>`. Cloud uses `app.netbird.io`; self-hosted setup uses only the separately entered dashboard origin and never infers it from the API URL. Identifiers are query-encoded independently. These links are best effort because dashboard routes are not a stable NetBird API contract.
+### How to read the states
 
-### Manual installation and upgrades
+**Connected** means the peer is connected to the NetBird Management Service. A failed API poll makes the affected entities `unavailable`. Use `off` for disconnection alerts and handle `unavailable` separately.
 
-Copy `custom_components/netbird` into the Home Assistant configuration directory as `custom_components/netbird`. Restart Home Assistant and add **NetBird HA Monitor** under **Devices & services**. To upgrade manually, back up your configuration, replace that directory with a chosen version, and restart. For HACS upgrades, use the HACS update flow and restart Home Assistant.
+The **Connected peers** sensor counts confirmed connections. If none are confirmed and some states are missing, it shows `unknown`. An empty list or a list of explicitly disconnected peers gives `0`. Missing dates stay unknown.
 
-## Configuration and PAT rotation
+**Routing available** is `on` for an enabled resource with at least one confirmed connected routing peer. It is `off` if disabled, if there are no enabled routers, or if a complete lookup finds no connected routing peers. Incomplete data gives `unavailable` unless a connected path is already confirmed. Check access policies, DNS and actual traffic separately.
 
-Setup validates the PAT and keeps the account ID as the stable identity. Self-hosted setup additionally validates the complete account, peer, network, resource, and router contract before saving. The account ID prevents duplicate entries across deployment types. A PAT for another account cannot replace the existing entry's token.
+The **Accessible peers** sensor reports the server value. The [NetBird v0.85.1 peer list](https://github.com/netbirdio/netbird/blob/v0.85.1/management/server/http/handlers/peers/peers_handler.go) always supplies zero for this field. Do not use it to detect isolation.
 
-Create a replacement PAT for the same account. Reauthentication changes only the PAT. **Reconfigure** rotates a Cloud PAT or atomically replaces the self-hosted API origin, optional dashboard origin, PAT, and CA bundle after full validation. Deployment type cannot be switched in place. Confirm recovery, then revoke the old PAT. HTTP 401 starts Home Assistant reauthentication. HTTP 403 means insufficient permissions; a generic HTTP 404 is not treated as proof that the PAT expired.
+## Optional dashboard
 
-## Data updates and availability
+Choose the [English YAML](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-dashboard.yaml) or [Ukrainian YAML](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-dashboard.uk.yaml). Create a **new, empty dashboard**, enter edit mode and choose **⋮ → Raw configuration editor**. Paste the raw YAML and save. Pasting the file into an existing dashboard replaces its configuration.
 
-The integration polls peers every 60 seconds with one shared coordinator. A separate coordinator polls Networks every 300 seconds. After the network list, Resources and Routers are fetched with a shared concurrency limit of six. A failed nested section affects only that network section; a failed topology refresh does not affect peer states.
+The native Sections dashboard uses `netbird_key` to find entities, groups summaries by account and respects custom device names. No third-party cards are required. Dashboard examples are updated separately from the integration.
 
-Connected routing peers resolves enabled routers addressed to either a concrete peer or a peer group, deduplicates peers selected through multiple paths, and counts their Management Service connection state. Incomplete router, group, peer, or connection data makes the count unavailable instead of silently lowering it.
+Device pages link to NetBird Cloud or the dashboard origin you provided. Self-hosted links are omitted if that field is blank. Dashboard routes can change independently of the API.
 
-Routing available is `on` when an enabled resource has at least one resolved connected routing peer. It is `off` when the resource is disabled, no enabled routers exist, or every fully resolved routing peer is explicitly disconnected. Incomplete information is unavailable unless another complete path already proves `on`. This is routing configuration and Management Service evidence, not an ACL, DNS, traffic, or end-to-end VPN test.
+## Updates and cleanup
 
-Failed refreshes make coordinator entities unavailable rather than showing stale values as current. A peer absent from a successful list becomes unavailable. A missing optional boolean leaves its sensor unavailable rather than showing `off`. A missing or invalid last seen timestamp produces no value. The connected flag does not test VPN routing, DNS, ACLs, or peer-to-peer traffic.
+- Peers refresh every **60 seconds**. New peers appear automatically. Renaming a peer preserves its identity.
+- Networks refresh independently every **5 minutes**. A normal refresh makes `1 + 2N` requests for `N` networks, with up to six simultaneous requests. A failed resource or router section leaves the corresponding totals unavailable.
+- Missing objects become unavailable. Cleanup requires ten successful observations of absence. Failed polls and missing sections do not advance the relevant counter. A return resets it. Reloading or restarting can delay cleanup.
+- Ambiguous ownership prevents removal. For blocked peer cleanup, check **Settings → System → Repairs**.
 
-After 10 consecutive **successful** snapshots omit a peer, its integration-owned registry entries are removed. Failed refreshes do not advance the count; a returning peer resets it. The count is held in memory, so reloads or restarts can delay cleanup. Ambiguous device or entity ownership blocks removal and creates a Home Assistant Repair. Recorder history already stored by Home Assistant follows its own retention settings.
+## Troubleshooting
 
-### Entity reference
+- **401 or expired token.** Reauthenticate with a PAT for the same account. For planned rotation, use **Reconfigure**, confirm that data refreshes and then revoke the old token. Reconfigure also updates self-hosted addresses and the CA bundle.
+- **403 or 404.** Check permissions for the requested data or verify the API origin and endpoints. Neither status alone indicates an expired PAT.
+- **429.** Wait before trying again. During scheduled polling, a valid `Retry-After` delays the affected coordinator by at least its normal interval and at most 24 hours. A nested 429 stops the topology batch.
+- **Connection, TLS or server error.** Check DNS from Home Assistant, the certificate chain and server availability. Polling resumes automatically after temporary failures.
+- **Unexpected results.** Download diagnostics from the integration entry. [Report an issue](https://github.com/rodion981/ha-netbird/issues) with your versions and steps to reproduce. Never share credentials, private URLs or raw responses.
 
-| Device | Entities | Behavior |
-| --- | --- | --- |
-| Account | Total peers, connected peers, networks, resources, enabled resources, routers, enabled routers | Connected peers counts explicitly connected peers. If no connection is confirmed and any state is missing, the count is unknown. An empty peer list gives zero. Incomplete topology sections make their totals unavailable. |
-| Peer | Connection, last seen, IP, accessible peers, last login, SSH, ephemeral, login expired, approval required | Times are timestamps. Missing flags remain unavailable. IPv6, hostname, DNS label and OS are opt-in diagnostics. |
-| Network | Resources and routers (total and enabled), connected routing peers | Group membership comes from the peer list. Incomplete membership makes the routing count unavailable. |
-| Resource | Address, type, enabled, routing available | Disabled resources show routing off. A missing router section cannot confirm availability. |
+## Privacy and account removal
 
-The integration does not require options or YAML. Use **Reconfigure** for credentials and self-hosted settings. Configure optional entities on their device pages.
+The PAT is sent only to the configured API over HTTPS. Home Assistant stores the PAT and any custom CA in the config entry. Protect backups. Recorder can retain enabled sensor values including IP addresses, hostnames and resource addresses. Diagnostics contain aggregate counts, deployment type, CA presence, version and refresh information. Review exports before sharing.
 
-**API safeguards.** Lists require HTTP 200 and distinct object IDs per section. Network IDs must be a single URL-safe segment (ASCII letters, digits, dot, underscore, tilde or hyphen, excluding `.` and `..`). Each decoded response is limited to 32 MiB. Each DNS preflight has a 10-second deadline. For scheduled polling, valid `Retry-After` delays are bounded by the normal interval and 24 hours. During initial setup Home Assistant manages retries. After a rate limit, wait before submitting the form again.
+To remove an account, delete its entry in **Settings → Devices & services**. Revoke its unused PAT in NetBird. Removing the software does not erase existing history or backups.
 
-## Privacy and troubleshooting
+## Upgrade or uninstall
 
-The PAT and any custom CA bundle are stored in the Home Assistant config entry; the PAT is sent only to the configured API origin for read-only requests. Every request verifies HTTPS, has a 10-second timeout, and refuses redirects while authorization is attached. Self-hosted hostnames are revalidated on load, and every DNS answer used for a new connection is checked before opening a socket. Private LAN and IPv6 ULA addresses remain supported. Cloud uses the shared Home Assistant HTTP session; self-hosted sessions own a guarded resolver and close on unload or setup failure. Protect backups and never share the PAT. Enabled peer IP, hostname, DNS label, operating system, and resource address entities are visible to Home Assistant Recorder and may appear in history and backups. The integration adds no separate persistent database. Diagnostics expose only deployment class, whether a custom CA exists, versions, refresh status/error classes, and aggregate counts; never tokens, identities, names, addresses, URLs, certificates, redirect targets, or raw responses. Review any diagnostic export before sharing.
+Back up Home Assistant before upgrading. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
 
-| Symptom | Check |
-| --- | --- |
-| Authentication failure | Rotate the PAT for the same account through **Reconfigure** or the reauthentication flow. |
-| Permission error | Check PAT account access and permissions; HTTP 403 is not automatically treated as expiry. |
-| Cannot connect or invalid response | For Cloud, check `https://api.netbird.io` and service status. For self-hosted, check the final HTTPS API origin, DNS, certificate chain, PAT permissions, and required endpoints. Redirects are rejected. |
-| Peer unavailable | Check last successful refresh and whether the peer remains in NetBird. Optional fields can make individual sensors unavailable. |
-| Stale peer remains | Wait for 10 successful missing-peer snapshots; check **Settings > Repairs**. |
-| Connected but traffic fails | Check NetBird clients, routing, DNS, policy, and destination directly. |
+After removing all accounts, uninstall the project from Marketplace or HACS. For manual installations, remove only `custom_components/netbird` and restart.
 
-To remove the integration, delete its entry in **Settings > Devices & services > NetBird HA Monitor**. Remove the HACS installation or manual `custom_components/netbird` directory afterward and restart. Revoke an unused PAT separately in NetBird. Home Assistant history and backups have separate retention policies.
+<!-- ha-marketplace:exclude-start -->
+## API and development
 
-## API contract and limits
+The integration reads five [Management API](https://docs.netbird.io/api/guides/quickstart) endpoints.
 
-The integration reads `GET /api/accounts`, `GET /api/peers`, `GET /api/networks`, `GET /api/networks/{id}/resources`, and `GET /api/networks/{id}/routers` at either the fixed Cloud origin or a normalized self-hosted HTTPS origin. It never calls deprecated `/api/routes` or adds a groups request. Self-hosted compatibility is capability-based: setup requires all consumed endpoint shapes instead of guessing support from a server version. Required IDs and topology fields are validated; optional peer and group fields may be absent or null. HTTP 429 defers the affected coordinator using a valid `Retry-After` delay or HTTP date, never earlier than its normal polling interval. A nested topology 429 stops the batch and retains the previous snapshot as unavailable; ordinary nested failures remain section-local. Server failures wait for a later poll. NetBird [notes that API error handling is still beta](https://docs.netbird.io/api/guides/errors); a generic HTTP 404 is not interpreted as PAT expiry. Repository tests use anonymized fixtures and mocked responses. The protected [Cloud live API contract run](https://github.com/rodion981/ha-netbird/actions/runs/36159603786/job/108170984157) from 25 September 2026 is point-in-time Cloud shape evidence only. Self-hosted release evidence must separately record the tested NetBird version, HTTPS deployment style, setup/reload/poll, reauth, reconfigure, redirect/TLS failure, and private-CA result without retaining private values.
+- `GET /api/accounts`
+- `GET /api/peers`
+- `GET /api/networks`
+- `GET /api/networks/{id}/resources`
+- `GET /api/networks/{id}/routers`
 
-## Development and support
+Group membership comes from the peer list. Legacy Routes, MSP tenant selection, discovery, mTLS and traffic metrics are outside the scope of this integration.
 
-See the [quality checklist and reproducible gate](docs/QUALITY_SCALE.md) and [contribution guide](CONTRIBUTING.md). Runtime tests require Linux or WSL because Home Assistant imports POSIX-only `fcntl`; Windows supports static checks. Report reproducible bugs through [GitHub Issues](https://github.com/rodion981/ha-netbird/issues) without tokens, private URLs, raw responses, or unredacted diagnostics.
+Requests verify TLS and have a 10-second timeout. DNS preflight has its own 10-second deadline. Each decompressed response is limited to 32 MiB. Lists require HTTP 200 and unique object IDs within each section. Network IDs must be a single URL-safe segment using ASCII letters, digits or `._~-`, excluding `.` and `..`.
 
-The NetBird logomark comes from the [official NetBird press kit](https://netbird.io/press) and remains a NetBird brand asset.
+Development requires Python 3.14.2 or later. Run runtime tests on Linux or WSL. See the [contribution guide](CONTRIBUTING.md), [quality checks](docs/QUALITY_SCALE.md) and [security policy](SECURITY.md). The [September 2026 Cloud check](https://github.com/rodion981/ha-netbird/actions/runs/36159603786/job/108170984157) verified API shapes at that time only.
+
+The NetBird logo is from the [official press kit](https://netbird.io/press).
+<!-- ha-marketplace:exclude-end -->
