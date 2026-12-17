@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import socket
 import ssl
@@ -13,6 +14,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import (
     API_BASE_URL,
+    API_TIMEOUT_SECONDS,
     CONF_API_URL,
     CONF_CA_CERTIFICATE,
     CONF_DASHBOARD_URL,
@@ -73,6 +75,10 @@ def normalize_https_origin(value: str) -> str:
     if (
         parsed.scheme.lower() != "https"
         or not parsed.hostname
+        or port == 0
+        or parsed.netloc.endswith(":")
+        or any(char in value for char in ("?", "#", "\\", "%"))
+        or any(char.isspace() for char in parsed.netloc)
         or parsed.username is not None
         or parsed.password is not None
         or parsed.path not in ("", "/")
@@ -99,13 +105,14 @@ async def async_validate_https_origin(hass: HomeAssistant, value: str) -> str:
     parsed = urlsplit(origin)
     assert parsed.hostname is not None
     try:
-        results = await hass.async_add_executor_job(
-            socket.getaddrinfo,
-            parsed.hostname,
-            parsed.port or 443,
-            0,
-            socket.SOCK_STREAM,
-        )
+        async with asyncio.timeout(API_TIMEOUT_SECONDS):
+            results = await hass.async_add_executor_job(
+                socket.getaddrinfo,
+                parsed.hostname,
+                parsed.port or 443,
+                0,
+                socket.SOCK_STREAM,
+            )
     except OSError as err:
         raise NetBirdResolutionError(
             "NetBird URL hostname could not be resolved"
@@ -121,7 +128,7 @@ def build_ssl_context(ca_certificate: str | None) -> ssl.SSLContext | None:
     """Build a verifying SSL context from an optional PEM CA bundle."""
     if ca_certificate is None or not ca_certificate.strip():
         return None
-    if not ca_certificate.isascii():
+    if not ca_certificate.isascii() or "\x00" in ca_certificate:
         raise NetBirdCertificateError("NetBird CA bundle must be ASCII PEM")
     if len(ca_certificate.encode("utf-8")) > MAX_CA_CERTIFICATE_BYTES:
         raise NetBirdCertificateError("NetBird CA bundle is too large")
@@ -130,7 +137,7 @@ def build_ssl_context(ca_certificate: str | None) -> ssl.SSLContext | None:
     try:
         context = ssl.create_default_context()
         context.load_verify_locations(cadata=ca_certificate)
-    except (OSError, ssl.SSLError) as err:
+    except (OSError, ValueError) as err:
         raise NetBirdCertificateError("NetBird CA bundle is invalid") from err
     return context
 

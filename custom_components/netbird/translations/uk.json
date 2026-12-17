@@ -45,16 +45,17 @@
       }
     },
     "error": {
-      "invalid_auth": "Персональний токен доступу недійсний або протермінований.",
-      "insufficient_permissions": "Персональний токен доступу не має дозволу на читання облікового запису та пірів.",
+      "invalid_auth": "Персональний токен доступу недійсний або прострочений.",
+      "insufficient_permissions": "Персональний токен доступу не має дозволу на читання запитаних даних NetBird.",
+      "rate_limited": "NetBird обмежив частоту запитів. Зачекайте й повторіть спробу.",
       "cannot_connect": "Не вдалося підключитися до API NetBird.",
       "invalid_response": "API NetBird повернув недійсну відповідь.",
       "invalid_url": "Введіть HTTPS-адресу без шляху, параметрів, фрагмента або облікових даних.",
-      "blocked_address": "Адреса веде на loopback, link-local, unspecified або multicast IP.",
+      "blocked_address": "Вкажіть адресу сервера. Локальні адреси вузла та каналу, невизначені й групові IP-адреси не підтримуються.",
       "invalid_ca": "Власний CA не є коректним набором PEM-сертифікатів.",
       "invalid_tls": "Не вдалося перевірити TLS-сертифікат.",
       "redirect_not_allowed": "API повернув перенаправлення. Вкажіть кінцеву HTTPS-адресу API безпосередньо.",
-      "unsupported_server": "Сервер не надає повний контракт API, необхідний інтеграції.",
+      "unsupported_server": "На сервері немає всіх потрібних для інтеграції методів API.",
       "unknown": "Сталася неочікувана помилка."
     },
     "abort": {
@@ -81,10 +82,10 @@
   "entity": {
     "binary_sensor": {
       "connected": {"name": "З’єднання"},
-      "login_expired": {"name": "Термін входу минув"},
+      "login_expired": {"name": "Строк дії сеансу минув"},
       "approval_required": {"name": "Потрібне схвалення"},
       "ssh_enabled": {"name": "SSH увімкнено"},
-      "ephemeral": {"name": "Ефемерний"},
+      "ephemeral": {"name": "Тимчасовий пір"},
       "resource_enabled": {"name": "Увімкнено"},
       "resource_routing_available": {"name": "Маршрутизація доступна"}
     },

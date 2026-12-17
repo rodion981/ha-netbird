@@ -11,7 +11,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorEntityDescription,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -25,7 +25,7 @@ from .const import DOMAIN
 from .coordinator import NetBirdPeerCoordinator
 from .dashboard_urls import build_dashboard_url
 from .entity import NetBirdPeerEntity
-from .models import NetBirdPeer, NetBirdResource
+from .models import NetBirdPeer, NetBirdResource, confirmed_connections
 from .routing import count_connected_routing_peers
 from .topology import NetBirdTopologyCoordinator
 from .topology_entity import NetBirdNetworkEntity, NetBirdResourceEntity
@@ -150,6 +150,7 @@ async def async_setup_entry(
         for description in ACCOUNT_TOPOLOGY_DESCRIPTIONS
     )
 
+    @callback
     def add_new_peer_entities() -> None:
         """Add one diagnostic entity for each peer in a successful snapshot."""
         if not coordinator.last_update_success:
@@ -193,6 +194,7 @@ async def async_setup_entry(
         name="NetBird account",
     )
 
+    @callback
     def add_new_topology_entities() -> None:
         if not topology.last_update_success or topology.data is None:
             return
@@ -288,11 +290,11 @@ class NetBirdAccountSensor(CoordinatorEntity[NetBirdPeerCoordinator], SensorEnti
 
     @property
     @override
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         """Return zero for an empty authoritative snapshot."""
         if self.entity_description.key == "peer_count":
             return len(self.coordinator.data)
-        return sum(peer.connected is True for peer in self.coordinator.data)
+        return confirmed_connections(self.coordinator.data)
 
 
 class NetBirdAccountTopologySensor(

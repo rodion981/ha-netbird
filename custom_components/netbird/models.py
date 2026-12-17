@@ -87,3 +87,11 @@ class NetBirdRouter:
     enabled: bool
     peer_id: str | None = None
     peer_group_ids: tuple[str, ...] = ()
+
+
+def confirmed_connections(peers: tuple[NetBirdPeer, ...]) -> int | None:
+    """Count confirmed connections without inventing zero from unknown states."""
+    count = sum(peer.connected is True for peer in peers)
+    if count == 0 and any(peer.connected is None for peer in peers):
+        return None
+    return count

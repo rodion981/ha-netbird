@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -135,3 +135,20 @@ async def test_initial_empty_snapshot_registers_zero_counts(
         assert _state(hass, _entity_id(hass, "connected_peer_count")).state == "0"
         client.async_get_peers.assert_awaited_once_with()
         await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_no_false_zero_for_missing_connectivity(hass: HomeAssistant) -> None:
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.netbird.NetBirdApiClient") as factory:
+        client = factory.return_value
+        client.async_get_account = AsyncMock(return_value=NetBirdAccount(ACCOUNT))
+        client.async_get_peers = AsyncMock(return_value=PEERS[1:])
+        client.async_get_networks = AsyncMock(return_value=())
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        count = _entity_id(hass, "connected_peer_count")
+        assert _state(hass, count).state == STATE_UNKNOWN
+        client.async_get_peers.return_value = (PEERS[1],)
+        await entry.runtime_data.coordinator.async_refresh()
+        assert _state(hass, count).state == "0"

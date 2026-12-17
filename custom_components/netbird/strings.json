@@ -46,7 +46,8 @@
     },
     "error": {
       "invalid_auth": "The personal access token is invalid or expired.",
-      "insufficient_permissions": "The personal access token does not have permission to read the account and peers.",
+      "insufficient_permissions": "The personal access token does not have permission to read the requested NetBird data.",
+      "rate_limited": "NetBird has limited the request rate. Wait before trying again.",
       "cannot_connect": "Failed to connect to the NetBird API.",
       "invalid_response": "The NetBird API returned an invalid response.",
       "invalid_url": "Enter an HTTPS origin without a path, query, fragment, or credentials.",

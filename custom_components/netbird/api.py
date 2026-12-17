@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import math
+import re
 import ssl
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -15,7 +18,6 @@ from aiohttp import (
     ClientError,
     ClientSession,
     ClientTimeout,
-    ContentTypeError,
 )
 
 from .const import API_BASE_URL, API_TIMEOUT_SECONDS
@@ -32,6 +34,8 @@ from .models import (
 _ACCOUNTS_PATH: Final = "/api/accounts"
 _PEERS_PATH: Final = "/api/peers"
 _NETWORKS_PATH: Final = "/api/networks"
+_MAX_RESPONSE_BYTES: Final = 32 * 1024 * 1024
+_MAX_RETRY_SECONDS: Final = 24 * 60 * 60
 _TIMEOUT: Final = ClientTimeout(total=API_TIMEOUT_SECONDS)
 
 
@@ -83,7 +87,9 @@ class NetBirdRateLimitError(NetBirdResponseError):
                 delay = (retry_at - datetime.now(UTC)).total_seconds()
         except ValueError, TypeError, OverflowError:
             return float(minimum)
-        return max(float(minimum), delay) if math.isfinite(delay) else float(minimum)
+        if not math.isfinite(delay):
+            return float(minimum)
+        return max(float(minimum), min(delay, _MAX_RETRY_SECONDS))
 
 
 class NetBirdServerError(NetBirdResponseError):
@@ -172,9 +178,11 @@ class NetBirdApiClient:
     async def async_get_networks(self) -> tuple[NetBirdNetwork, ...]:
         """Return the current Networks inventory."""
         payload = await self._async_get_json(_NETWORKS_PATH)
-        return tuple(
-            _parse_network(_require_mapping(item, f"network[{index}]"))
-            for index, item in enumerate(_require_list(payload, _NETWORKS_PATH))
+        return _unique_topology(
+            tuple(
+                _parse_network(_require_mapping(item, f"network[{index}]"))
+                for index, item in enumerate(_require_list(payload, _NETWORKS_PATH))
+            )
         )
 
     async def async_get_network_resources(
@@ -184,9 +192,13 @@ class NetBirdApiClient:
         network_id = _validated_path_id(network_id, "network")
         path = f"/api/networks/{network_id}/resources"
         payload = await self._async_get_json(path)
-        return tuple(
-            _parse_resource(_require_mapping(item, f"resource[{index}]"), network_id)
-            for index, item in enumerate(_require_list(payload, path))
+        return _unique_topology(
+            tuple(
+                _parse_resource(
+                    _require_mapping(item, f"resource[{index}]"), network_id
+                )
+                for index, item in enumerate(_require_list(payload, "network section"))
+            )
         )
 
     async def async_get_network_routers(
@@ -196,13 +208,22 @@ class NetBirdApiClient:
         network_id = _validated_path_id(network_id, "network")
         path = f"/api/networks/{network_id}/routers"
         payload = await self._async_get_json(path)
-        return tuple(
-            _parse_router(_require_mapping(item, f"router[{index}]"), network_id)
-            for index, item in enumerate(_require_list(payload, path))
+        return _unique_topology(
+            tuple(
+                _parse_router(_require_mapping(item, f"router[{index}]"), network_id)
+                for index, item in enumerate(_require_list(payload, "network section"))
+            )
         )
 
     async def _async_get_json(self, path: str) -> Any:
         """Request JSON and map all failures to integration-safe exceptions."""
+        if (
+            not self._token
+            or not self._token.isascii()
+            or not self._token.isprintable()
+            or any(c.isspace() for c in self._token)
+        ):
+            raise NetBirdAuthenticationError("Invalid NetBird token format")
         headers = {
             "Accept": "application/json",
             "Authorization": f"Token {self._token}",
@@ -219,17 +240,19 @@ class NetBirdApiClient:
                     response.status,
                     response.headers.get("Retry-After"),
                 )
+                body = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    if len(body) + len(chunk) > _MAX_RESPONSE_BYTES:
+                        raise NetBirdDataError("NetBird response exceeds size limit")
+                    body.extend(chunk)
                 try:
-                    return await response.json(content_type=None)
-                except (
-                    ContentTypeError,
-                    UnicodeDecodeError,
-                    ValueError,
-                    TypeError,
-                ) as err:
+                    if len(body) >= 65536:
+                        return await asyncio.to_thread(json.loads, body)
+                    return json.loads(body)
+                except ValueError, RecursionError:
                     raise NetBirdJsonError(
-                        f"NetBird API returned invalid JSON for {path}"
-                    ) from err
+                        "NetBird API returned invalid JSON"
+                    ) from None
         except NetBirdError:
             raise
         except NetBirdBlockedAddressError:
@@ -244,7 +267,7 @@ class NetBirdApiClient:
 
 def _raise_for_status(status: int, retry_after: str | None) -> None:
     """Map an HTTP status without reading or exposing its response body."""
-    if 200 <= status < 300:
+    if status == 200:
         return
     if 300 <= status < 400:
         raise NetBirdRedirectError(status)
@@ -257,6 +280,15 @@ def _raise_for_status(status: int, retry_after: str | None) -> None:
     if status >= 500:
         raise NetBirdServerError(status)
     raise NetBirdResponseError(status)
+
+
+def _unique_topology[T: (NetBirdNetwork, NetBirdResource, NetBirdRouter)](
+    items: tuple[T, ...],
+) -> tuple[T, ...]:
+    """Each identity can contribute only once to a snapshot or cleanup counter."""
+    if len({item.id for item in items}) != len(items):
+        raise NetBirdSchemaError("Duplicate NetBird topology identifier")
+    return items
 
 
 def _require_list(value: Any, context: str) -> list[Any]:
@@ -298,7 +330,11 @@ def _required_bool(data: Mapping[str, Any], field: str, context: str) -> bool:
 
 
 def _validated_path_id(value: str, context: str) -> str:
-    if not isinstance(value, str) or not value.strip() or "/" in value:
+    if (
+        not isinstance(value, str)
+        or value in (".", "..")
+        or not re.fullmatch(r"[A-Za-z0-9._~-]+", value)
+    ):
         raise NetBirdSchemaError(f"NetBird {context} id is invalid")
     return value
 
@@ -422,7 +458,7 @@ def _parse_peer(data: Mapping[str, Any]) -> NetBirdPeer:
 
 def _parse_network(data: Mapping[str, Any]) -> NetBirdNetwork:
     return NetBirdNetwork(
-        id=_required_identifier(data, "network"),
+        id=_validated_path_id(_required_identifier(data, "network"), "network"),
         name=_required_string(data, "name", "network"),
         description=_optional_string(data, "description"),
     )

@@ -9,6 +9,7 @@ from homeassistant.loader import async_get_integration
 
 from . import NetBirdConfigEntry, NetBirdRuntimeData
 from .const import DOMAIN
+from .models import confirmed_connections
 
 
 async def async_get_config_entry_diagnostics(
@@ -44,11 +45,7 @@ async def async_get_config_entry_diagnostics(
         },
         "peers": {
             "total": len(peers) if peers is not None else None,
-            "connected": (
-                sum(peer.connected is True for peer in peers)
-                if peers is not None
-                else None
-            ),
+            "connected": (confirmed_connections(peers) if peers is not None else None),
         },
         "topology": {
             "last_update_success": (

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+import json
+from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 from typing import Any, Self, cast
 
@@ -13,6 +14,7 @@ from aiohttp import ClientConnectionError, ClientSession, ClientTimeout
 from custom_components.netbird.api import (
     NetBirdApiClient,
     NetBirdAuthenticationError,
+    NetBirdDataError,
     NetBirdJsonError,
     NetBirdPermissionError,
     NetBirdRateLimitError,
@@ -49,12 +51,12 @@ class FakeResponse:
         *,
         status: int = 200,
         headers: Mapping[str, str] | None = None,
-        json_error: Exception | None = None,
+        raw: bytes | None = None,
     ) -> None:
-        self.payload = payload
+        self.body = raw if raw is not None else json.dumps(payload).encode()
         self.status = status
         self.headers = headers or {}
-        self.json_error = json_error
+        self.content = self
 
     async def __aenter__(self) -> Self:
         return self
@@ -62,11 +64,9 @@ class FakeResponse:
     async def __aexit__(self, *_args: object) -> None:
         return None
 
-    async def json(self, *, content_type: None = None) -> Any:
-        assert content_type is None
-        if self.json_error is not None:
-            raise self.json_error
-        return self.payload
+    async def iter_chunked(self, size: int) -> AsyncIterator[bytes]:
+        for start in range(0, len(self.body), size):
+            yield self.body[start : start + size]
 
 
 class FakeSession:
@@ -358,9 +358,7 @@ async def test_transport_failures_are_recoverable(
 
 async def test_malformed_json_is_mapped_and_secret_safe(caplog: Any) -> None:
     """Test invalid JSON is a safe, retryable data failure."""
-    client, _ = make_client(
-        FakeResponse(json_error=ValueError(f"bad JSON containing {TOKEN}"))
-    )
+    client, _ = make_client(FakeResponse(raw=f"bad JSON containing {TOKEN}".encode()))
 
     with pytest.raises(NetBirdJsonError, match="invalid JSON") as raised:
         await client.async_get_account()
@@ -528,12 +526,64 @@ async def test_topology_endpoints_and_typed_models(load_netbird_fixture: Any) ->
     )
 
 
-@pytest.mark.parametrize("network_id", ["", " ", "network/id"])
+@pytest.mark.parametrize(
+    "network_id",
+    ["", " ", "network/id", ".", "..", "a?query", "a#frag", "a\\b", "%2e", "id\n"],
+)
 async def test_topology_rejects_invalid_network_path_id(network_id: str) -> None:
     """Untrusted IDs cannot alter endpoint paths."""
     client, session = make_client()
 
     with pytest.raises(NetBirdSchemaError):
         await client.async_get_network_resources(network_id)
+    with pytest.raises(NetBirdSchemaError):
+        await client.async_get_network_routers(network_id)
 
+    assert not session.requests
+
+
+async def test_partial_list_cannot_advance_cleanup() -> None:
+    client, _ = make_client(FakeResponse([], status=206))
+    with pytest.raises(NetBirdResponseError):
+        await client.async_get_peers()
+
+
+async def test_topology_duplicate_ids_rejected_before_use(
+    load_netbird_fixture: Any,
+) -> None:
+    client, session = make_client(
+        *(
+            FakeResponse(load_netbird_fixture(name) * 10)
+            for name in (
+                "networks.json",
+                "network_resources.json",
+                "network_routers.json",
+            )
+        )
+    )
+    with pytest.raises(NetBirdSchemaError):
+        await client.async_get_networks()
+    assert len(session.requests) == 1
+    with pytest.raises(NetBirdSchemaError):
+        await client.async_get_network_resources("n")
+    with pytest.raises(NetBirdSchemaError):
+        await client.async_get_network_routers("n")
+
+
+async def test_bounded_json_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("custom_components.netbird.api._MAX_RESPONSE_BYTES", 65536)
+    client, _ = make_client(
+        FakeResponse(raw=b"[]" + b" " * 65534), FakeResponse(raw=b"[]" + b" " * 65535)
+    )
+    assert await client.async_get_peers() == ()
+    with pytest.raises(NetBirdDataError):
+        await client.async_get_peers()
+
+
+@pytest.mark.parametrize("token", ["", "a b", "a\nb", "é"])
+async def test_invalid_token_never_sent(token: str) -> None:
+    session = FakeSession()
+    client = NetBirdApiClient(cast(ClientSession, session), token)
+    with pytest.raises(NetBirdAuthenticationError):
+        await client.async_get_account()
     assert not session.requests

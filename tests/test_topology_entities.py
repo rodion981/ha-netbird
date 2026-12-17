@@ -551,3 +551,65 @@ async def test_resource_name_refresh_preserves_user_name_and_entity_id(
     assert device.name == "Renamed resource"
     assert device.name_by_user == "My resource"
     assert _entity_id(hass, "sensor", unique_id) == entity_id
+
+
+async def test_partial_sections_do_not_advance_cleanup(
+    hass: HomeAssistant, topology_client: MagicMock
+) -> None:
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data.topology_coordinator
+    registry = er.async_get(hass)
+    entity_id = _entity_id(
+        hass, "sensor", f"{ACCOUNT}:network:network-1:resource:resource-1:address"
+    )
+    topology_client.async_get_network_resources.return_value = ()
+    for _ in range(9):
+        await coordinator.async_refresh()
+    topology_client.async_get_network_resources.side_effect = NetBirdTransportError(
+        "safe"
+    )
+    for _ in range(2):
+        await coordinator.async_refresh()
+    assert registry.async_get(entity_id) is not None
+    topology_client.async_get_network_resources.side_effect = None
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert registry.async_get(entity_id) is None
+
+
+async def test_routing_cache_scoped_to_network_and_snapshot(
+    hass: HomeAssistant, topology_client: MagicMock
+) -> None:
+    topology_client.async_get_network_resources.return_value = tuple(
+        replace(RESOURCE, id=f"r-{i}") for i in range(8)
+    )
+    with patch(
+        "custom_components.netbird.topology.resource_routing_available",
+        return_value=True,
+    ) as resolve:
+        entry = await _setup(hass)
+        assert resolve.call_count == 1
+        topology_client.async_get_peers.return_value = ()
+        await entry.runtime_data.coordinator.async_refresh()
+        assert resolve.call_count == 2
+        topology_client.async_get_network_routers.return_value = ()
+        await entry.runtime_data.topology_coordinator.async_refresh()
+        assert resolve.call_count == 3
+
+
+async def test_ambiguous_resource_device_is_preserved(
+    hass: HomeAssistant, topology_client: MagicMock
+) -> None:
+    entry = await _setup(hass)
+    devices = dr.async_get(hass)
+    identifier = (DOMAIN, f"{ACCOUNT}:network:network-1:resource:resource-1")
+    device = devices.async_get_device_by_identifier(identifier, entry.entry_id)
+    assert device is not None
+    devices.async_update_device(
+        device.id, new_identifiers={identifier, ("other", "foreign")}
+    )
+    topology_client.async_get_network_resources.return_value = ()
+    for _ in range(10):
+        await entry.runtime_data.topology_coordinator.async_refresh()
+    assert devices.async_get(device.id) is not None
+    assert _entity_id(hass, "sensor", f"{identifier[1]}:address")

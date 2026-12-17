@@ -65,30 +65,32 @@ class NetBirdTopologyLifecycle:
     @callback
     def _handle(self, snapshot: NetBirdTopologySnapshot) -> None:
         present_networks = {item.network.id for item in snapshot.networks}
-        for item in snapshot.networks:
-            network_id = item.network.id
+        complete_networks = {
+            item.network.id for item in snapshot.networks if item.resources is not None
+        }
+        present_resources = {
+            (item.network.id, resource.id)
+            for item in snapshot.networks
+            for resource in item.resources or ()
+        }
+        for network_id in present_networks:
             self._network_missing.pop(network_id, None)
-            if item.resources is None:
+        for identity in present_resources:
+            self._resource_missing.pop(identity, None)
+        for identity in self._known_resources - present_resources:
+            if identity[0] not in complete_networks:
                 continue
-            present_resources = {
-                (network_id, resource.id) for resource in item.resources
-            }
-            for identity in present_resources:
+            count = min(
+                self._resource_missing.get(identity, 0) + 1,
+                STALE_PEER_SNAPSHOT_THRESHOLD,
+            )
+            self._resource_missing[identity] = count
+            if count == STALE_PEER_SNAPSHOT_THRESHOLD and self._cleanup_resource(
+                *identity
+            ):
+                self._known_resources.discard(identity)
                 self._resource_missing.pop(identity, None)
-            self._known_resources.update(present_resources)
-            for identity in self._known_resources - present_resources:
-                if identity[0] != network_id:
-                    continue
-                count = min(
-                    self._resource_missing.get(identity, 0) + 1,
-                    STALE_PEER_SNAPSHOT_THRESHOLD,
-                )
-                self._resource_missing[identity] = count
-                if count == STALE_PEER_SNAPSHOT_THRESHOLD and self._cleanup_resource(
-                    *identity
-                ):
-                    self._known_resources.discard(identity)
-
+        self._known_resources.update(present_resources)
         self._known_network_ids.update(present_networks)
         for network_id in self._known_network_ids - present_networks:
             count = min(
@@ -100,8 +102,10 @@ class NetBirdTopologyLifecycle:
                 for identity in tuple(self._known_resources):
                     if identity[0] == network_id and self._cleanup_resource(*identity):
                         self._known_resources.discard(identity)
+                        self._resource_missing.pop(identity, None)
                 if self._cleanup_network(network_id):
                     self._known_network_ids.discard(network_id)
+                    self._network_missing.pop(network_id, None)
 
     def _cleanup_resource(self, network_id: str, resource_id: str) -> bool:
         prefix = f"{self._account_id}:network:{network_id}:resource:{resource_id}"
@@ -132,6 +136,12 @@ class NetBirdTopologyLifecycle:
             if entity.platform == DOMAIN
             and entity.unique_id.startswith(f"{identifier}:")
         ]
+        if any(
+            entity.device_id is not None
+            and (device is None or entity.device_id != device.id)
+            for entity in owned
+        ):
+            return False
         if device is not None:
             linked = {
                 entity.entity_id
@@ -141,6 +151,7 @@ class NetBirdTopologyLifecycle:
             if (
                 linked != {entity.entity_id for entity in owned}
                 or device.config_entry_id != self._entry.entry_id
+                or device.identifiers != {(DOMAIN, identifier)}
             ):
                 return False
         for entity in owned:

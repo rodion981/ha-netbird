@@ -60,10 +60,19 @@ class NetBirdPeerCoordinator(DataUpdateCoordinator[tuple[NetBirdPeer, ...]]):
             always_update=False,
         )
         self._client = client
+        self._indexed_peers: tuple[NetBirdPeer, ...] | None = None
+        self._peers_by_id: dict[str, NetBirdPeer] = {}
         self.last_successful_refresh: datetime | None = None
         self._successful_refresh_listeners: set[
             Callable[[tuple[NetBirdPeer, ...]], None]
         ] = set()
+
+    def peer_by_id(self, peer_id: str) -> NetBirdPeer | None:
+        """Build one index per immutable peer snapshot, including manual updates."""
+        if self._indexed_peers is not self.data:
+            self._peers_by_id = {peer.id: peer for peer in self.data}
+            self._indexed_peers = self.data
+        return self._peers_by_id.get(peer_id)
 
     @callback
     def async_add_successful_refresh_listener(
@@ -79,7 +88,7 @@ class NetBirdPeerCoordinator(DataUpdateCoordinator[tuple[NetBirdPeer, ...]]):
         """Publish every completed successful snapshot, including unchanged data."""
         if not self.last_update_success:
             return
-        for update_callback in self._successful_refresh_listeners:
+        for update_callback in tuple(self._successful_refresh_listeners):
             update_callback(self.data)
 
     @override

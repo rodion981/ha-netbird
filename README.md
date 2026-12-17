@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">NetBird for Home Assistant</h1>
-<!-- netbird-doc-contract: {"release":"1.0.5","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.0.6","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 <p align="center">Monitor NetBird Cloud or self-hosted peers and Networks from Home Assistant.</p>
 
 <p align="center">
@@ -21,7 +21,7 @@ NetBird for Home Assistant is an independently maintained, read-only custom inte
 
 ## Project status
 
-[Version `1.0.5`](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.5) fixes routing counts and availability for group routers with an empty `peer` field. It treats unset NetBird timestamps and values outside the UTC date range as unknown. A peer that has never logged in no longer shows a login in year 1.
+[Version `1.0.6`](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6) protects device registry entries from cleanup on partial or duplicate data, speeds up peer and resource lookups, and improves rate-limit handling. If no connection is confirmed and at least one peer has no connection state, the connected peer count now shows `unknown` instead of zero.
 
 **Accessible peers** shows the count reported by the server. The [NetBird v0.85.1 bulk peer handler](https://github.com/netbirdio/netbird/blob/v0.85.1/management/server/http/handlers/peers/peers_handler.go) always supplies zero for this field. Avoid using zero as evidence of isolation in automations.
 
@@ -91,6 +91,19 @@ Routing available is `on` when an enabled resource has at least one resolved con
 Failed refreshes make coordinator entities unavailable rather than showing stale values as current. A peer absent from a successful list becomes unavailable. A missing optional boolean leaves its sensor unavailable rather than showing `off`. A missing or invalid last seen timestamp produces no value. The connected flag does not test VPN routing, DNS, ACLs, or peer-to-peer traffic.
 
 After 10 consecutive **successful** snapshots omit a peer, its integration-owned registry entries are removed. Failed refreshes do not advance the count; a returning peer resets it. The count is held in memory, so reloads or restarts can delay cleanup. Ambiguous device or entity ownership blocks removal and creates a Home Assistant Repair. Recorder history already stored by Home Assistant follows its own retention settings.
+
+### Entity reference
+
+| Device | Entities | Behavior |
+| --- | --- | --- |
+| Account | Total peers, connected peers, networks, resources, enabled resources, routers, enabled routers | Connected peers counts explicitly connected peers. If no connection is confirmed and any state is missing, the count is unknown. An empty peer list gives zero. Incomplete topology sections make their totals unavailable. |
+| Peer | Connection, last seen, IP, accessible peers, last login, SSH, ephemeral, login expired, approval required | Times are timestamps. Missing flags remain unavailable. IPv6, hostname, DNS label and OS are opt-in diagnostics. |
+| Network | Resources and routers (total and enabled), connected routing peers | Group membership comes from the peer list. Incomplete membership makes the routing count unavailable. |
+| Resource | Address, type, enabled, routing available | Disabled resources show routing off. A missing router section cannot confirm availability. |
+
+The integration does not require options or YAML. Use **Reconfigure** for credentials and self-hosted settings. Configure optional entities on their device pages.
+
+**API safeguards.** Lists require HTTP 200 and distinct object IDs per section. Network IDs must be a single URL-safe segment (ASCII letters, digits, dot, underscore, tilde or hyphen, excluding `.` and `..`). Each decoded response is limited to 32 MiB. Each DNS preflight has a 10-second deadline. For scheduled polling, valid `Retry-After` delays are bounded by the normal interval and 24 hours. During initial setup Home Assistant manages retries. After a rate limit, wait before submitting the form again.
 
 ## Privacy and troubleshooting
 

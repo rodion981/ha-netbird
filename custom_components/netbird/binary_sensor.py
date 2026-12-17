@@ -10,7 +10,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
@@ -20,7 +20,6 @@ from . import NetBirdConfigEntry
 from .const import DOMAIN
 from .entity import NetBirdPeerEntity
 from .models import NetBirdPeer, NetBirdResource
-from .routing import resource_routing_available
 from .topology_entity import NetBirdResourceEntity
 
 PARALLEL_UPDATES = 0
@@ -73,6 +72,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data.coordinator
     known_entities: set[tuple[str, str]] = set()
 
+    @callback
     def add_new_entities() -> None:
         """Add entity descriptions newly supported by a successful snapshot."""
         if not coordinator.last_update_success:
@@ -119,6 +119,7 @@ async def async_setup_entry(
         name="NetBird account",
     )
 
+    @callback
     def add_new_resource_entities() -> None:
         if not topology.last_update_success or topology.data is None:
             return
@@ -269,18 +270,13 @@ class NetBirdResourceRoutingAvailableBinarySensor(
 
     def _routing_available(self) -> bool | None:
         resource = self.resource
-        snapshot = self.coordinator.data
-        if resource is None or snapshot is None:
+        if resource is None:
             return None
-        network = next(
-            (item for item in snapshot.networks if item.network.id == self._network_id),
-            None,
-        )
-        if network is None:
-            return None
+        if not resource.enabled:
+            return False
         peers = (
             self._peer_coordinator.data
             if self._peer_coordinator.last_update_success
             else None
         )
-        return resource_routing_available(resource.enabled, network.routers, peers)
+        return self.coordinator.routing_available(self._network_id, peers)

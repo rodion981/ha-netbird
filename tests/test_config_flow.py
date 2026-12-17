@@ -26,6 +26,7 @@ from custom_components.netbird.api import (
     NetBirdAuthenticationError,
     NetBirdJsonError,
     NetBirdPermissionError,
+    NetBirdRateLimitError,
     NetBirdRedirectError,
     NetBirdResponseError,
     NetBirdSchemaError,
@@ -378,6 +379,7 @@ async def test_duplicate_account_aborts_with_different_pat(
     [
         (lambda: NetBirdAuthenticationError("safe"), "invalid_auth"),
         (lambda: NetBirdPermissionError("safe"), "insufficient_permissions"),
+        (lambda: NetBirdRateLimitError("60"), "rate_limited"),
         (lambda: NetBirdTimeoutError("safe"), "cannot_connect"),
         (lambda: NetBirdTransportError("safe"), "cannot_connect"),
         (lambda: NetBirdServerError(503), "cannot_connect"),

@@ -57,13 +57,7 @@ class NetBirdNetworkEntity(CoordinatorEntity[NetBirdTopologyCoordinator]):
 
     @property
     def network_topology(self) -> NetBirdNetworkTopology | None:
-        snapshot = getattr(self.coordinator, "data", None)
-        if snapshot is None:
-            return None
-        return next(
-            (item for item in snapshot.networks if item.network.id == self._network_id),
-            None,
-        )
+        return self.coordinator.network_by_id(self._network_id)
 
     @property
     @override
@@ -115,18 +109,7 @@ class NetBirdResourceEntity(CoordinatorEntity[NetBirdTopologyCoordinator]):
 
     @property
     def resource(self) -> NetBirdResource | None:
-        snapshot = getattr(self.coordinator, "data", None)
-        if snapshot is None:
-            return None
-        network = next(
-            (item for item in snapshot.networks if item.network.id == self._network_id),
-            None,
-        )
-        if network is None or network.resources is None:
-            return None
-        return next(
-            (item for item in network.resources if item.id == self._resource_id), None
-        )
+        return self.coordinator.resource_by_id(self._network_id, self._resource_id)
 
     @callback
     @override

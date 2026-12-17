@@ -112,6 +112,8 @@ class NetBirdPeerLifecycle:
             if (
                 not isinstance(registry_device, dr.DeviceEntry)
                 or registry_device.config_entry_id != self._entry.entry_id
+                or registry_device.identifiers
+                != {(DOMAIN, f"{self._account_id}:{peer_id}")}
                 or linked_entity_ids != peer_entity_ids
             ):
                 self._create_repair(peer_id)

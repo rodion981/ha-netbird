@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-17
+
+### Fixed
+
+- Report unknown when no connection is confirmed and at least one peer has no connection state.
+- Reject partial HTTP responses, duplicate topology IDs and unsafe network path segments before treating an inventory as authoritative.
+- Bound DNS preflight, response size and retry delays. Report rate limiting in setup and reject malformed credentials before sending a request.
+- Preserve devices with ambiguous registry ownership, release stale tracking data and allow refresh listeners to unsubscribe safely.
+
+### Performance
+
+- Index current entities by ID, reuse routing results within a network and limit topology work to six workers even for large inventories.
+
+### Documentation and UI
+
+- Clarify entity behavior and recovery in English and Ukrainian. Add icon mappings for entities without native device classes and use the official 256×256 NetBird icon.
+
 ## [1.0.5] - 2026-12-17
 
 ### Fixed
@@ -136,6 +153,7 @@ All notable changes to this project are documented here. The project follows [Se
 - Requests use Home Assistant's shared async HTTP session and a 10-second timeout.
 - Logs and diagnostics exclude tokens, raw API responses, private addresses, and peer identities.
 
+[1.0.6]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6
 [1.0.5]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.5
 [0.1.0]: https://github.com/rodion981/ha-netbird/releases/tag/v0.1.0
 [1.0.2]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.2

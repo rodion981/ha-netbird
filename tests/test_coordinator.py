@@ -284,3 +284,15 @@ async def test_cancellation_is_not_masked(hass: HomeAssistant) -> None:
         await coordinator._async_update_data()
 
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_peer_index_replaces_the_previous_snapshot(hass: HomeAssistant) -> None:
+    coordinator = NetBirdPeerCoordinator(hass, _entry(), AsyncMock())
+    peers = tuple(NetBirdPeer(str(i)) for i in range(1000))
+    coordinator.async_set_updated_data(peers)
+    assert all(coordinator.peer_by_id(peer.id) is peer for peer in peers)
+    changed = NetBirdPeer("0", connected=True)
+    coordinator.async_set_updated_data((changed,))
+    assert coordinator.peer_by_id("0") is changed
+    assert coordinator.peer_by_id("999") is None
+    await coordinator.async_shutdown()

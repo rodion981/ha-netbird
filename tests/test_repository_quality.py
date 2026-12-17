@@ -148,6 +148,8 @@ def test_public_distribution_contract_uses_local_facts() -> None:
         .read_bytes()
         .startswith(b"\x89PNG\r\n\x1a\n")
     )
+    icon = (INTEGRATION / "brand" / "icon.png").read_bytes()
+    assert icon[16:24] == (256).to_bytes(4, "big") * 2
     for path in DOCUMENTATION_PATHS:
         contract = _documentation_contract(path)
         assert {
@@ -182,3 +184,17 @@ def test_translations_cover_all_nested_strings(language: str) -> None:
         (INTEGRATION / "translations" / f"{language}.json").read_text(encoding="utf-8")
     )
     _assert_translation_shape(source, translated)
+
+
+def test_icons_cover_entities_without_device_class() -> None:
+    """Leave dynamic connectivity, problem and timestamp icons to HA."""
+    entities = json.loads(_read(INTEGRATION / "strings.json"))["entity"]
+    icons = json.loads(_read(INTEGRATION / "icons.json"))["entity"]
+    for platform, native in {
+        "binary_sensor": {"connected", "approval_required", "login_expired"},
+        "sensor": {"last_seen", "last_login"},
+    }.items():
+        assert set(icons[platform]) == set(entities[platform]) - native
+        assert all(
+            item["default"].startswith("mdi:") for item in icons[platform].values()
+        )

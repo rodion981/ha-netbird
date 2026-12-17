@@ -529,3 +529,21 @@ async def test_peer_metadata_refresh_preserves_user_name_and_identity(
     assert device.sw_version == "0.1-test"
     assert device.name_by_user == "My peer"
     assert _entity(hass, PEER.id, "connected") == entity
+
+
+async def test_ambiguous_peer_device_is_preserved(
+    hass: HomeAssistant, cloud_client: MagicMock
+) -> None:
+    entry = await _setup(hass)
+    devices = dr.async_get(hass)
+    identifier = (DOMAIN, f"{ACCOUNT}:{MINIMAL_PEER.id}")
+    device = devices.async_get_device_by_identifier(identifier, entry.entry_id)
+    assert device is not None
+    devices.async_update_device(
+        device.id, new_identifiers={identifier, ("other", "foreign")}
+    )
+    cloud_client.async_get_peers.return_value = (PEER,)
+    for _ in range(10):
+        await entry.runtime_data.coordinator.async_refresh()
+    assert devices.async_get(device.id) is not None
+    assert _entity(hass, MINIMAL_PEER.id, "connected") is not None

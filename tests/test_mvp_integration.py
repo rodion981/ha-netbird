@@ -140,3 +140,48 @@ async def test_complete_mvp_lifecycle_without_extra_peer_requests(
         assert current._shutdown_requested
         assert not current._listeners
         assert client.async_get_peers.await_count == 5
+
+
+async def test_two_accounts_same_peer_remove_and_readd(hass: HomeAssistant) -> None:
+    """The same peer ID in two accounts never shares state or cleanup."""
+
+    async def add(account: str, connected: bool) -> MockConfigEntry:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            data={CONF_ACCOUNT_ID: account, CONF_API_TOKEN: "synthetic"},
+            unique_id=account,
+            version=3,
+        )
+        entry.add_to_hass(hass)
+        with patch("custom_components.netbird.NetBirdApiClient") as factory:
+            client = factory.return_value
+            client.async_get_account = AsyncMock(return_value=NetBirdAccount(account))
+            client.async_get_peers = AsyncMock(
+                return_value=(NetBirdPeer("shared", connected=connected),)
+            )
+            client.async_get_networks = AsyncMock(return_value=())
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+        return entry
+
+    first = await add("one", True)
+    second = await add("two", False)
+    first_id = _entity_id(hass, "binary_sensor", "one:shared:connected")
+    second_id = _entity_id(hass, "binary_sensor", "two:shared:connected")
+    assert first_id != second_id
+    assert _state(hass, first_id).state == "on"
+    assert _state(hass, second_id).state == "off"
+    old = first.runtime_data.coordinator
+    await hass.config_entries.async_remove(first.entry_id)
+    await hass.async_block_till_done()
+    assert not old._listeners
+    assert not old._successful_refresh_listeners
+    assert er.async_get(hass).async_get(first_id) is None
+    assert _state(hass, second_id).state == "off"
+    await add("one", True)
+    assert (
+        _state(hass, _entity_id(hass, "binary_sensor", "one:shared:connected")).state
+        == "on"
+    )
+    assert _entity_id(hass, "binary_sensor", "two:shared:connected") == second_id
+    assert second.runtime_data.coordinator.last_update_success

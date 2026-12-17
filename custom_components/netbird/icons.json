@@ -1,0 +1,28 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "ssh_enabled": {"default": "mdi:console"},
+      "ephemeral": {"default": "mdi:timer-sand"},
+      "resource_enabled": {"default": "mdi:toggle-switch-outline"},
+      "resource_routing_available": {"default": "mdi:routes"}
+    },
+    "sensor": {
+      "ip_address": {"default": "mdi:ip-network"},
+      "ipv6_address": {"default": "mdi:ip-network-outline"},
+      "accessible_peers": {"default": "mdi:lan-connect"},
+      "hostname": {"default": "mdi:server"},
+      "dns_label": {"default": "mdi:dns"},
+      "operating_system": {"default": "mdi:monitor"},
+      "peer_count": {"default": "mdi:devices"},
+      "connected_peer_count": {"default": "mdi:lan-connect"},
+      "network_count": {"default": "mdi:lan"},
+      "resource_count": {"default": "mdi:folder-network"},
+      "enabled_resource_count": {"default": "mdi:folder-check"},
+      "router_count": {"default": "mdi:router-network"},
+      "enabled_router_count": {"default": "mdi:router-network"},
+      "connected_routing_peers": {"default": "mdi:routes"},
+      "resource_address": {"default": "mdi:ip-network"},
+      "resource_type": {"default": "mdi:shape"}
+    }
+  }
+}

@@ -52,10 +52,7 @@ class NetBirdPeerEntity(CoordinatorEntity[NetBirdPeerCoordinator]):
     @property
     def peer(self) -> NetBirdPeer | None:
         """Read current data, never a stale peer object after refresh."""
-        return next(
-            (peer for peer in self.coordinator.data if peer.id == self._peer_id),
-            None,
-        )
+        return self.coordinator.peer_by_id(self._peer_id)
 
     @callback
     @override

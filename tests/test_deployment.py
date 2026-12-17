@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import socket
 import ssl
 from unittest.mock import MagicMock, patch
@@ -22,6 +23,7 @@ from custom_components.netbird.const import (
 from custom_components.netbird.deployment import (
     NetBirdBlockedAddressError,
     NetBirdCertificateError,
+    NetBirdResolutionError,
     NetBirdUrlError,
     async_resolve_deployment,
     async_validate_https_origin,
@@ -47,6 +49,12 @@ def test_normalize_https_origin(value: str, expected: str) -> None:
     "value",
     [
         "http://netbird.example",
+        "https://netbird.example:0",
+        "https://netbird.example:",
+        "https://net bird.example",
+        "https://netbird.example\\path",
+        "https://netbird.example?",
+        "https://netbird.example#",
         "https://user:pass@netbird.example",
         "https://netbird.example/api",
         "https://netbird.example?query=yes",
@@ -232,3 +240,16 @@ async def test_resolve_rejects_invalid_stored_profile(
 ) -> None:
     with pytest.raises((NetBirdUrlError, NetBirdCertificateError, ValueError)):
         await async_resolve_deployment(hass, data)
+
+
+async def test_dns_deadline(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("custom_components.netbird.deployment.API_TIMEOUT_SECONDS", 0)
+    future = asyncio.get_running_loop().create_future()
+    with (
+        patch.object(hass, "async_add_executor_job", return_value=future),
+        pytest.raises(NetBirdResolutionError),
+    ):
+        await async_validate_https_origin(hass, "https://netbird.example")
+    assert future.cancelled()

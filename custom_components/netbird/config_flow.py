@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Mapping
 from typing import Any, override
@@ -17,12 +16,13 @@ from .api import (
     NetBirdAuthenticationError,
     NetBirdDataError,
     NetBirdPermissionError,
+    NetBirdRateLimitError,
     NetBirdRedirectError,
     NetBirdResponseError,
     NetBirdTlsError,
     NetBirdUpdateError,
 )
-from .async_utils import async_gather_cancel_on_error
+from .async_utils import async_fetch_sections
 from .const import (
     API_BASE_URL,
     CONF_ACCOUNT_ID,
@@ -35,7 +35,6 @@ from .const import (
     DEPLOYMENT_CLOUD,
     DEPLOYMENT_SELF_HOSTED,
     DOMAIN,
-    TOPOLOGY_REQUEST_CONCURRENCY,
 )
 from .deployment import (
     NetBirdBlockedAddressError,
@@ -114,6 +113,8 @@ class NetBirdConfigFlow(ConfigFlow, domain=DOMAIN):
             return None, "invalid_tls"
         except NetBirdAddressError:
             return None, "blocked_address"
+        except NetBirdRateLimitError:
+            return None, "rate_limited"
         except NetBirdResponseError as err:
             if full_contract and err.status == 404:
                 return None, "unsupported_server"
@@ -367,19 +368,8 @@ class NetBirdConfigFlow(ConfigFlow, domain=DOMAIN):
 async def _async_validate_topology_contract(client: NetBirdApiClient) -> None:
     """Require every currently consumed topology endpoint and schema."""
     networks = await client.async_get_networks()
-    semaphore = asyncio.Semaphore(TOPOLOGY_REQUEST_CONCURRENCY)
-
-    async def validate_resources(network_id: str) -> None:
-        async with semaphore:
-            await client.async_get_network_resources(network_id)
-
-    async def validate_routers(network_id: str) -> None:
-        async with semaphore:
-            await client.async_get_network_routers(network_id)
-
-    await async_gather_cancel_on_error(
-        *(validate_resources(network.id) for network in networks),
-        *(validate_routers(network.id) for network in networks),
+    await async_fetch_sections(
+        networks, client.async_get_network_resources, client.async_get_network_routers
     )
 
 

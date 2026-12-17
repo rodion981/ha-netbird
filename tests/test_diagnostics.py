@@ -79,7 +79,7 @@ async def test_diagnostics_allowlist_and_failure_privacy(hass: HomeAssistant) ->
         requests_before = client.async_get_peers.await_count
         success = await async_get_config_entry_diagnostics(hass, entry)
         assert success == {
-            "integration_version": "1.0.5",
+            "integration_version": "1.0.6",
             "deployment_class": "cloud",
             "custom_ca": False,
             "coordinator": {

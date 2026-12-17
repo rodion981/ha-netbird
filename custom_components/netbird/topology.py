@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -22,13 +21,13 @@ from .api import (
     NetBirdRateLimitError,
     NetBirdUpdateError,
 )
-from .async_utils import async_gather_cancel_on_error
+from .async_utils import async_fetch_sections
 from .const import (
     DOMAIN,
-    TOPOLOGY_REQUEST_CONCURRENCY,
     TOPOLOGY_UPDATE_INTERVAL_SECONDS,
 )
-from .models import NetBirdNetwork, NetBirdResource, NetBirdRouter
+from .models import NetBirdNetwork, NetBirdPeer, NetBirdResource, NetBirdRouter
+from .routing import resource_routing_available
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,9 +63,54 @@ class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot])
             always_update=False,
         )
         self._client = client
+        self._indexed_snapshot: NetBirdTopologySnapshot | None = None
+        self._networks: dict[str, NetBirdNetworkTopology] = {}
+        self._resources: dict[tuple[str, str], NetBirdResource] = {}
+        self._routing_peers: tuple[NetBirdPeer, ...] | None = None
+        self._routing: dict[str, bool | None] = {}
         self._successful_refresh_listeners: set[
             Callable[[NetBirdTopologySnapshot], None]
         ] = set()
+
+    def _ensure_index(self) -> None:
+        """Replace lookup tables together when HA publishes a new snapshot."""
+        if self.data is self._indexed_snapshot:
+            return
+        networks = self.data.networks if self.data is not None else ()
+        self._networks = {item.network.id: item for item in networks}
+        self._resources = {
+            (item.network.id, resource.id): resource
+            for item in networks
+            for resource in item.resources or ()
+        }
+        self._indexed_snapshot = self.data
+        self._routing.clear()
+
+    def network_by_id(self, network_id: str) -> NetBirdNetworkTopology | None:
+        self._ensure_index()
+        return self._networks.get(network_id)
+
+    def resource_by_id(
+        self, network_id: str, resource_id: str
+    ) -> NetBirdResource | None:
+        self._ensure_index()
+        return self._resources.get((network_id, resource_id))
+
+    def routing_available(
+        self, network_id: str, peers: tuple[NetBirdPeer, ...] | None
+    ) -> bool | None:
+        """All enabled resources in a network share the same router resolution."""
+        network = self.network_by_id(network_id)
+        if network is None:
+            return None
+        if peers is not self._routing_peers:
+            self._routing.clear()
+            self._routing_peers = peers
+        if network_id not in self._routing:
+            self._routing[network_id] = resource_routing_available(
+                True, network.routers, peers
+            )
+        return self._routing[network_id]
 
     @callback
     def async_add_successful_refresh_listener(
@@ -81,7 +125,7 @@ class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot])
     def _async_refresh_finished(self) -> None:
         if not self.last_update_success or self.data is None:
             return
-        for update_callback in self._successful_refresh_listeners:
+        for update_callback in tuple(self._successful_refresh_listeners):
             update_callback(self.data)
 
     @override
@@ -106,42 +150,31 @@ class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot])
         except Exception:
             raise UpdateFailed("Unexpected NetBird topology failure") from None
 
-        semaphore = asyncio.Semaphore(TOPOLOGY_REQUEST_CONCURRENCY)
+        resources: dict[str, tuple[NetBirdResource, ...]] = {}
+        routers: dict[str, tuple[NetBirdRouter, ...]] = {}
 
-        async def resources_for(
-            network: NetBirdNetwork,
-        ) -> tuple[NetBirdResource, ...] | None:
-            async with semaphore:
-                try:
-                    return await self._client.async_get_network_resources(network.id)
-                except NetBirdAuthenticationError, NetBirdRateLimitError:
-                    raise
-                except NetBirdUpdateError:
-                    return None
+        async def resources_for(network_id: str) -> None:
+            try:
+                resources[network_id] = await self._client.async_get_network_resources(
+                    network_id
+                )
+            except NetBirdAuthenticationError, NetBirdRateLimitError:
+                raise
+            except NetBirdUpdateError:
+                return  # Missing section remains unavailable, never an empty list.
 
-        async def routers_for(
-            network: NetBirdNetwork,
-        ) -> tuple[NetBirdRouter, ...] | None:
-            async with semaphore:
-                try:
-                    return await self._client.async_get_network_routers(network.id)
-                except NetBirdAuthenticationError, NetBirdRateLimitError:
-                    raise
-                except NetBirdUpdateError:
-                    return None
+        async def routers_for(network_id: str) -> None:
+            try:
+                routers[network_id] = await self._client.async_get_network_routers(
+                    network_id
+                )
+            except NetBirdAuthenticationError, NetBirdRateLimitError:
+                raise
+            except NetBirdUpdateError:
+                return  # Other networks and the resource section remain usable.
 
         try:
-            resources_task = asyncio.create_task(
-                async_gather_cancel_on_error(
-                    *(resources_for(network) for network in networks)
-                )
-            )
-            routers_task = asyncio.create_task(
-                async_gather_cancel_on_error(
-                    *(routers_for(network) for network in networks)
-                )
-            )
-            await async_gather_cancel_on_error(resources_task, routers_task)
+            await async_fetch_sections(networks, resources_for, routers_for)
         except NetBirdAuthenticationError:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -155,12 +188,9 @@ class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot])
             raise UpdateFailed("Unexpected NetBird topology failure") from None
         return NetBirdTopologySnapshot(
             networks=tuple(
-                NetBirdNetworkTopology(network, resources, routers)
-                for network, resources, routers in zip(
-                    networks,
-                    resources_task.result(),
-                    routers_task.result(),
-                    strict=True,
+                NetBirdNetworkTopology(
+                    network, resources.get(network.id), routers.get(network.id)
                 )
+                for network in networks
             )
         )

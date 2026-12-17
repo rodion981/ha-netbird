@@ -38,6 +38,7 @@ from custom_components.netbird.topology import NetBirdTopologyCoordinator
         (None, 60),
         ("", 60),
         ("900", 900),
+        ("1000000000000", 86400),
         ("0", 60),
         ("-1", 60),
         ("nan", 60),
@@ -198,3 +199,52 @@ async def test_self_hosted_non_ascii_ca_is_a_form_error(hass: HomeAssistant) -> 
         )
     assert deployment is None
     assert error == "invalid_ca"
+
+
+@pytest.mark.parametrize("flow", [True, False])
+async def test_rate_limit_stops_queued_requests(
+    hass: HomeAssistant, flow: bool
+) -> None:
+    """A synchronous 429 must stop unstarted work even before gather wakes up."""
+    client = AsyncMock()
+    client.async_get_networks.return_value = tuple(
+        NetBirdNetwork(str(i), "Test") for i in range(100)
+    )
+    client.async_get_network_resources.side_effect = NetBirdRateLimitError("900")
+    coordinator = NetBirdTopologyCoordinator(
+        hass, MockConfigEntry(domain=DOMAIN), client
+    )
+    request = (
+        _async_validate_topology_contract(client)
+        if flow
+        else coordinator._async_update_data()
+    )
+    with pytest.raises(NetBirdRateLimitError if flow else UpdateFailed):
+        await request
+    assert client.async_get_network_resources.await_count == 1
+    client.async_get_network_routers.assert_not_awaited()
+
+
+@pytest.mark.parametrize("topology", [True, False])
+async def test_listener_can_unsubscribe_during_refresh(
+    hass: HomeAssistant, topology: bool
+) -> None:
+    client = AsyncMock()
+    client.async_get_networks.return_value = ()
+    client.async_get_peers.return_value = ()
+    entry = MockConfigEntry(domain=DOMAIN)
+    coordinator = (
+        NetBirdTopologyCoordinator(hass, entry, client)
+        if topology
+        else NetBirdPeerCoordinator(hass, entry, client)
+    )
+    calls = []
+
+    def once(data: object) -> None:
+        calls.append(data)
+        remove()
+
+    remove = coordinator.async_add_successful_refresh_listener(once)
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    assert calls == [coordinator.data]
