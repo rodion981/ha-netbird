@@ -27,7 +27,7 @@ from .const import (
     TOPOLOGY_UPDATE_INTERVAL_SECONDS,
 )
 from .models import NetBirdNetwork, NetBirdPeer, NetBirdResource, NetBirdRouter
-from .routing import resource_routing_available
+from .routing import NetBirdRoutingHealth, routing_health
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +46,28 @@ class NetBirdTopologySnapshot:
     """Current Networks topology snapshot."""
 
     networks: tuple[NetBirdNetworkTopology, ...]
+
+    @property
+    def incomplete_sections(self) -> int:
+        """Count unavailable resource and router sections independently."""
+        return sum(
+            (item.resources is None) + (item.routers is None) for item in self.networks
+        )
+
+
+def consistent_section[T: (NetBirdResource, NetBirdRouter)](
+    items: tuple[T, ...] | None,
+    expected_ids: tuple[str, ...] | None,
+    inventory_valid: bool,
+) -> tuple[T, ...] | None:
+    """Discard a section that disagrees with the same refresh's network list."""
+    if not inventory_valid or (
+        items is not None
+        and expected_ids is not None
+        and {item.id for item in items} != set(expected_ids)
+    ):
+        return None
+    return items
 
 
 class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot]):
@@ -67,7 +89,7 @@ class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot])
         self._networks: dict[str, NetBirdNetworkTopology] = {}
         self._resources: dict[tuple[str, str], NetBirdResource] = {}
         self._routing_peers: tuple[NetBirdPeer, ...] | None = None
-        self._routing: dict[str, bool | None] = {}
+        self._routing: dict[str, NetBirdRoutingHealth] = {}
         self._successful_refresh_listeners: set[
             Callable[[NetBirdTopologySnapshot], None]
         ] = set()
@@ -99,17 +121,21 @@ class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot])
     def routing_available(
         self, network_id: str, peers: tuple[NetBirdPeer, ...] | None
     ) -> bool | None:
-        """All enabled resources in a network share the same router resolution."""
+        """Return the existing resource routing signal from cached resolution."""
+        return self.network_routing_health(network_id, peers).available
+
+    def network_routing_health(
+        self, network_id: str, peers: tuple[NetBirdPeer, ...] | None
+    ) -> NetBirdRoutingHealth:
+        """All consumers in a network share the same router resolution."""
         network = self.network_by_id(network_id)
         if network is None:
-            return None
+            return NetBirdRoutingHealth()
         if peers is not self._routing_peers:
             self._routing.clear()
             self._routing_peers = peers
         if network_id not in self._routing:
-            self._routing[network_id] = resource_routing_available(
-                True, network.routers, peers
-            )
+            self._routing[network_id] = routing_health(network.routers, peers)
         return self._routing[network_id]
 
     @callback
@@ -189,7 +215,17 @@ class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot])
         return NetBirdTopologySnapshot(
             networks=tuple(
                 NetBirdNetworkTopology(
-                    network, resources.get(network.id), routers.get(network.id)
+                    network,
+                    consistent_section(
+                        resources.get(network.id),
+                        network.resource_ids,
+                        network.resource_ids_valid,
+                    ),
+                    consistent_section(
+                        routers.get(network.id),
+                        network.router_ids,
+                        network.router_ids_valid,
+                    ),
                 )
                 for network in networks
             )

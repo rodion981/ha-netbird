@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.1.0-rc.1] - 2026-12-23
+
+Peer Security & Network Health. This release candidate requires Home Assistant 2026.9.3 or later.
+
+### Added
+
+- Peer security totals, opt-in client diagnostics and an opt-in account settings snapshot captured during setup or reload.
+- Network policy counts, a warning for enabled resources with no applied policies, routing peer redundancy and collection health. Routing signals use the Management Service's peer connection state.
+- Bilingual native dashboards with security and network health indicators, plus standalone auto-discovery cards with up to five peers per account.
+
+### Changed
+
+- Retain missing peers until an administrator confirms the current account and candidate list in Repairs and ten further successful polls verify continued absence. Report uncertain visibility and check parent inventories during self-hosted setup and reconfiguration.
+
+### Fixed
+
+- Treat differences between a network's reported resource or router IDs and the nested response as incomplete sections.
+
 ## [1.0.6] - 2026-12-17
 
 ### Fixed
@@ -153,6 +171,7 @@ All notable changes to this project are documented here. The project follows [Se
 - Requests use Home Assistant's shared async HTTP session and a 10-second timeout.
 - Logs and diagnostics exclude tokens, raw API responses, private addresses, and peer identities.
 
+[1.1.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.1
 [1.0.6]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6
 [1.0.5]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.5
 [0.1.0]: https://github.com/rodion981/ha-netbird/releases/tag/v0.1.0

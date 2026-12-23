@@ -29,8 +29,10 @@ from custom_components.netbird.api import (
 from custom_components.netbird.const import API_BASE_URL, API_TIMEOUT_SECONDS
 from custom_components.netbird.models import (
     NetBirdAccount,
+    NetBirdAccountSettings,
     NetBirdNetwork,
     NetBirdPeer,
+    NetBirdPeerLocalFlags,
     NetBirdResource,
     NetBirdRouter,
 )
@@ -495,7 +497,15 @@ async def test_topology_endpoints_and_typed_models(load_netbird_fixture: Any) ->
     )
 
     assert await client.async_get_networks() == (
-        NetBirdNetwork("network-test-id", "Home LAN", "Test network"),
+        NetBirdNetwork(
+            "network-test-id",
+            "Home LAN",
+            "Test network",
+            policy_ids=("policy-test-id",),
+            policies_present=True,
+            resource_ids=("resource-test-id",),
+            router_ids=("router-test-id",),
+        ),
     )
     assert await client.async_get_network_resources("network-test-id") == (
         NetBirdResource(
@@ -505,6 +515,8 @@ async def test_topology_endpoints_and_typed_models(load_netbird_fixture: Any) ->
             "192.0.2.0/24",
             "subnet",
             True,
+            group_ids=(),
+            groups_present=True,
         ),
     )
     assert await client.async_get_network_routers("network-test-id") == (
@@ -513,6 +525,8 @@ async def test_topology_endpoints_and_typed_models(load_netbird_fixture: Any) ->
             "network-test-id",
             True,
             peer_id="peer-test-id",
+            metric=100,
+            masquerade=True,
         ),
     )
     assert [url for url, _ in session.requests] == [
@@ -587,3 +601,169 @@ async def test_invalid_token_never_sent(token: str) -> None:
     with pytest.raises(NetBirdAuthenticationError):
         await client.async_get_account()
     assert not session.requests
+
+
+async def test_security_snapshot_parses_only_allowlisted_fields() -> None:
+    canary = "private-unrecognized-setting-canary"
+    client, session = make_client(
+        FakeResponse(
+            [
+                {
+                    "id": "account",
+                    "settings": {
+                        "peer_login_expiration_enabled": False,
+                        "peer_login_expiration": 0,
+                        "peer_inactivity_expiration_enabled": True,
+                        "peer_inactivity_expiration": 3600,
+                        "auto_update_version": "0.85.2",
+                        "auto_update_always": False,
+                        "pq_mlkem_mode": "permissive",
+                        "extra": {"domain": canary},
+                    },
+                }
+            ]
+        ),
+        FakeResponse(
+            [
+                {
+                    "id": "current",
+                    "version": "v0.85.2",
+                    "ssh_enabled": True,
+                    "approval_required": False,
+                    "last_login": "0001-01-01T00:00:00Z",
+                    "disapproval_reason": canary,
+                    "local_flags": {
+                        "disable_dns": False,
+                        "disable_client_routes": "true",
+                        "disable_firewall": True,
+                        "server_ssh_allowed": False,
+                        "future_flag": canary,
+                    },
+                },
+                {
+                    "id": "old",
+                    "version": "0.60.0",
+                    "local_flags": {"disable_firewall": False, "disable_dns": True},
+                },
+                {
+                    "id": "unknown",
+                    "local_flags": {"disable_firewall": False},
+                },
+                {"id": "legacy"},
+                {"id": "invalid-flags", "local_flags": [canary]},
+            ]
+        ),
+    )
+    snapshot = await client.async_get_snapshot()
+    assert snapshot.account.settings == NetBirdAccountSettings(
+        peer_login_expiration_enabled=False,
+        peer_login_expiration=0,
+        peer_inactivity_expiration_enabled=True,
+        peer_inactivity_expiration=3600,
+        auto_update_version="0.85.2",
+        auto_update_always=False,
+        pq_mlkem_mode="permissive",
+    )
+    current, old, unknown, legacy, invalid = snapshot.peers
+    assert current.local_flags == NetBirdPeerLocalFlags(
+        disable_dns=False, disable_firewall=True, server_ssh_allowed=False
+    )
+    assert current.ssh_enabled is True
+    assert current.approval_required is False
+    assert current.last_login is None
+    assert old.local_flags == NetBirdPeerLocalFlags(disable_dns=True)
+    assert (
+        unknown.local_flags
+        == legacy.local_flags
+        == invalid.local_flags
+        == NetBirdPeerLocalFlags()
+    )
+    assert canary not in repr(snapshot)
+    assert len(session.requests) == 2
+
+
+async def test_malformed_optional_additions_preserve_usable_objects() -> None:
+    resource_fields: tuple[dict[str, Any], ...] = (
+        {},
+        {"groups": None},
+        {"groups": []},
+        {"groups": [{"id": "group"}]},
+        {"groups": [{}]},
+    )
+    network_fields: tuple[dict[str, Any], ...] = (
+        {},
+        {"policies": None},
+        {"policies": []},
+        {
+            "policies": ["valid", ""],
+            "resources": ["resource", 7],
+            "routers": "broken",
+        },
+    )
+    resources = [
+        {
+            "id": str(index),
+            "name": "Resource",
+            "type": "host",
+            "enabled": True,
+            "address": "example.invalid",
+            **fields,
+        }
+        for index, fields in enumerate(resource_fields)
+    ]
+    client, _session = make_client(
+        FakeResponse(
+            [
+                {
+                    "id": "account",
+                    "settings": {
+                        "peer_login_expiration": True,
+                        "peer_inactivity_expiration": -1,
+                        "auto_update_version": "private-canary",
+                        "pq_mlkem_mode": {"unknown": True},
+                    },
+                }
+            ]
+        ),
+        FakeResponse(
+            [
+                {"id": str(index), "name": "Network", **fields}
+                for index, fields in enumerate(network_fields)
+            ]
+        ),
+        FakeResponse(resources),
+        FakeResponse(
+            [
+                {
+                    "id": "router",
+                    "enabled": True,
+                    "peer": "peer",
+                    "metric": "1",
+                    "masquerade": 0,
+                }
+            ]
+        ),
+    )
+    assert (await client.async_get_account()).settings is None
+    networks = await client.async_get_networks()
+    assert [(item.policies_present, item.policy_ids) for item in networks] == [
+        (False, None),
+        (True, None),
+        (True, ()),
+        (True, None),
+    ]
+    assert not networks[-1].resource_ids_valid
+    assert not networks[-1].router_ids_valid
+    assert networks[0].resource_ids_valid
+    assert networks[0].router_ids_valid
+    parsed_resources = await client.async_get_network_resources("network")
+    assert [(item.groups_present, item.group_ids) for item in parsed_resources] == [
+        (False, None),
+        (True, None),
+        (True, ()),
+        (True, ("group",)),
+        (True, None),
+    ]
+    (router,) = await client.async_get_network_routers("network")
+    assert router.metric is None
+    assert router.masquerade is None

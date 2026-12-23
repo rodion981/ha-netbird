@@ -7,16 +7,17 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import Event, EventStateReportedData, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_state_report_event
 from pytest_homeassistant_custom_component.common import (  # type: ignore[import-untyped]
     MockConfigEntry,
 )
 
-from custom_components.netbird.api import NetBirdTransportError
+from custom_components.netbird.api import NetBirdPermissionError, NetBirdTransportError
 from custom_components.netbird.const import CONF_ACCOUNT_ID, CONF_API_TOKEN, DOMAIN
 from custom_components.netbird.models import (
     NetBirdAccount,
@@ -25,6 +26,7 @@ from custom_components.netbird.models import (
     NetBirdResource,
     NetBirdRouter,
 )
+from custom_components.netbird.routing import routing_health
 
 ACCOUNT = "topology-account"
 NETWORK = NetBirdNetwork("network-1", "Home LAN")
@@ -584,8 +586,8 @@ async def test_routing_cache_scoped_to_network_and_snapshot(
         replace(RESOURCE, id=f"r-{i}") for i in range(8)
     )
     with patch(
-        "custom_components.netbird.topology.resource_routing_available",
-        return_value=True,
+        "custom_components.netbird.topology.routing_health",
+        wraps=routing_health,
     ) as resolve:
         entry = await _setup(hass)
         assert resolve.call_count == 1
@@ -613,3 +615,230 @@ async def test_ambiguous_resource_device_is_preserved(
         await entry.runtime_data.topology_coordinator.async_refresh()
     assert devices.async_get(device.id) is not None
     assert _entity_id(hass, "sensor", f"{identifier[1]}:address")
+
+
+async def test_routing_redundancy_tracks_only_known_management_peers(
+    hass: HomeAssistant, topology_client: MagicMock
+) -> None:
+    peers = (
+        NetBirdPeer(
+            "peer-1", connected=True, group_ids=("group",), groups_present=True
+        ),
+        NetBirdPeer(
+            "peer-2", connected=True, group_ids=("group",), groups_present=True
+        ),
+    )
+    topology_client.async_get_peers.return_value = peers
+    topology_client.async_get_network_routers.return_value = (
+        ROUTER,
+        replace(ROUTER, id="group-router", peer_id=None, peer_group_ids=("group",)),
+        replace(ROUTER, id="disabled-router", peer_id="missing", enabled=False),
+    )
+    entry = await _setup(hass)
+    prefix = f"{ACCOUNT}:network:network-1"
+    redundancy = _entity_id(hass, "binary_sensor", f"{prefix}:routing_redundancy_lost")
+    routing = _entity_id(
+        hass, "binary_sensor", f"{prefix}:resource:resource-1:routing_available"
+    )
+    assert _state(hass, redundancy) == "off"
+    assert _state(hass, routing) == "on"
+    for states, expected in (
+        ((True, False), ("on", "on")),
+        ((False, False), ("on", "off")),
+        ((True, None), (STATE_UNKNOWN, "on")),
+    ):
+        topology_client.async_get_peers.return_value = tuple(
+            replace(peer, connected=connected)
+            for peer, connected in zip(peers, states, strict=True)
+        )
+        await entry.runtime_data.coordinator.async_refresh()
+        assert (_state(hass, redundancy), _state(hass, routing)) == expected
+
+    topology_client.async_get_peers.return_value = (
+        peers[0],
+        replace(peers[1], group_ids=None),
+    )
+    await entry.runtime_data.coordinator.async_refresh()
+    assert _state(hass, redundancy) == STATE_UNKNOWN
+    assert _state(hass, routing) == "on"
+    topology_client.async_get_network_routers.assert_awaited_once()
+
+    topology_client.async_get_peers.return_value = (peers[0],)
+    await entry.runtime_data.coordinator.async_refresh()
+    assert _state(hass, redundancy) == STATE_UNKNOWN
+    assert _state(hass, routing) == "on"
+    topology_client.async_get_network_routers.side_effect = NetBirdPermissionError(
+        "private-canary"
+    )
+    await entry.runtime_data.topology_coordinator.async_refresh()
+    assert _state(hass, redundancy) == STATE_UNAVAILABLE
+    assert _state(hass, routing) == STATE_UNAVAILABLE
+
+
+async def test_policy_and_collection_health_recover_independently(
+    hass: HomeAssistant, topology_client: MagicMock
+) -> None:
+    entry = await _setup(hass)
+    prefix = f"{ACCOUNT}:network:network-1"
+    applied = _entity_id(hass, "sensor", f"{prefix}:applied_policy_count")
+    policy_warning = _entity_id(
+        hass, "binary_sensor", f"{prefix}:enabled_resources_without_policies"
+    )
+    collection = _entity_id(hass, "binary_sensor", f"{ACCOUNT}:collection_problem")
+    assert _state(hass, applied) == _state(hass, policy_warning) == STATE_UNKNOWN
+    assert _state(hass, collection) == "off"
+    topology = entry.runtime_data.topology_coordinator
+    peers = entry.runtime_data.coordinator
+
+    reports: list[Event[EventStateReportedData]] = []
+
+    @callback
+    def report(event: Event[EventStateReportedData]) -> None:
+        reports.append(event)
+
+    cancel = async_track_state_report_event(hass, collection, report)
+    try:
+        for policy_ids, count, warning in (
+            ((), "0", "on"),
+            (("one", "one", "two"), "2", "off"),
+        ):
+            topology_client.async_get_networks.return_value = (
+                replace(NETWORK, policy_ids=policy_ids, policies_present=True),
+            )
+            await topology.async_refresh()
+            await hass.async_block_till_done()
+            assert _state(hass, applied) == count
+            assert _state(hass, policy_warning) == warning
+        assert not reports
+    finally:
+        cancel()
+
+    empty_policy_network = replace(NETWORK, policy_ids=(), policies_present=True)
+    topology_client.async_get_networks.return_value = (empty_policy_network,)
+    topology_client.async_get_network_resources.return_value = (
+        replace(RESOURCE, enabled=False),
+    )
+    await topology.async_refresh()
+    assert _state(hass, policy_warning) == "off"
+
+    topology_client.async_get_networks.return_value = (
+        replace(empty_policy_network, resource_ids=("resource-1",)),
+    )
+    topology_client.async_get_network_resources.return_value = ()
+    for _ in range(11):
+        await topology.async_refresh()
+    assert _state(hass, applied) == "0"
+    assert _state(hass, policy_warning) == STATE_UNAVAILABLE
+    assert _state(hass, collection) == "on"
+    health = hass.states.get(collection)
+    assert health is not None
+    assert health.attributes["incomplete_topology_sections"] == 1
+    assert health.attributes["topology_collection_failed"] is False
+    assert _entity_id(hass, "sensor", f"{prefix}:resource:resource-1:address")
+
+    topology_client.async_get_networks.side_effect = NetBirdTransportError(
+        "private-canary"
+    )
+    await topology.async_refresh()
+    topology_client.async_get_peers.side_effect = NetBirdTransportError(
+        "private-canary"
+    )
+    await peers.async_refresh()
+    health = hass.states.get(collection)
+    assert health is not None
+    assert health.attributes["peer_collection_failed"] is True
+    assert health.attributes["topology_collection_failed"] is True
+    assert health.attributes["incomplete_topology_sections"] is None
+    assert health.state == "on"
+    topology_client.async_get_networks.side_effect = None
+    topology_client.async_get_network_resources.return_value = (RESOURCE,)
+    await topology.async_refresh()
+    assert _state(hass, policy_warning) == "on"
+    assert _state(hass, collection) == "on"
+    topology_client.async_get_peers.side_effect = None
+    await peers.async_refresh()
+    assert _state(hass, collection) == "off"
+
+
+@pytest.mark.parametrize("groups", [("g",), ()], ids=["group", "missing-target"])
+async def test_disputed_group_visibility_and_recovery(
+    hass: HomeAssistant, topology_client: MagicMock, groups: tuple[str, ...]
+) -> None:
+    peers = tuple(
+        NetBirdPeer(
+            key,
+            connected=True,
+            group_ids=("g",),
+            groups_present=True,
+            login_expired=False,
+        )
+        for key in ("a", "b")
+    )
+    topology_client.async_get_peers.return_value = peers
+    topology_client.async_get_network_routers.return_value = (
+        replace(ROUTER, peer_id=None, peer_group_ids=groups),
+    )
+    entry = await _setup(hass)
+    prefix = f"{ACCOUNT}:network:network-1"
+    problem = _entity_id(hass, "binary_sensor", f"{ACCOUNT}:collection_problem")
+    expired = _entity_id(hass, "sensor", f"{ACCOUNT}:expired_login_count")
+    lost = _entity_id(hass, "binary_sensor", f"{prefix}:routing_redundancy_lost")
+    route = _entity_id(
+        hass, "binary_sensor", f"{prefix}:resource:resource-1:routing_available"
+    )
+    count = _entity_id(hass, "sensor", f"{prefix}:connected_routing_peers")
+    topology_client.async_get_peers.return_value = ()
+    coordinator = entry.runtime_data.coordinator
+    await coordinator.async_refresh()
+    assert _state(hass, lost) == _state(hass, expired) == STATE_UNKNOWN
+    assert _state(hass, count) == _state(hass, route) == STATE_UNAVAILABLE
+    status = hass.states.get(problem)
+    assert status
+    assert status.state == "on"
+    assert status.attributes["peer_visibility_incomplete"]
+    if not groups:
+        assert entry.runtime_data.peer_lifecycle.incident is None
+        topology_client.async_get_network_routers.return_value = (
+            replace(ROUTER, peer_id=None, peer_group_ids=("g",)),
+        )
+        await entry.runtime_data.topology_coordinator.async_refresh()
+    topology_client.async_get_peers.return_value = peers
+    await coordinator.async_refresh()
+    assert _state(hass, problem) == _state(hass, lost) == "off"
+    assert _state(hass, expired) == "0"
+    assert _state(hass, count) == "2"
+    assert _state(hass, route) == "on"
+
+
+async def test_new_router_reveals_missing_peer_without_cleanup_candidate(
+    hass: HomeAssistant, topology_client: MagicMock
+) -> None:
+    topology_client.async_get_peers.return_value = (
+        NetBirdPeer("peer-1", connected=True, login_expired=False),
+    )
+    entry = await _setup(hass)
+    problem = _entity_id(hass, "binary_sensor", f"{ACCOUNT}:collection_problem")
+    expired = _entity_id(hass, "sensor", f"{ACCOUNT}:expired_login_count")
+    topology = entry.runtime_data.topology_coordinator
+    topology_client.async_get_network_routers.return_value = (
+        replace(ROUTER, peer_id="never-seen"),
+    )
+    await topology.async_refresh()
+    assert _state(hass, problem) == "on"
+    assert _state(hass, expired) == STATE_UNKNOWN
+    assert not [key for key in ir.async_get(hass).issues if key[0] == DOMAIN]
+    topology_client.async_get_networks.side_effect = NetBirdPermissionError("denied")
+    await topology.async_refresh()
+    assert _state(hass, expired) == STATE_UNKNOWN
+    topology_client.async_get_networks.side_effect = None
+    topology_client.async_get_network_routers.side_effect = NetBirdPermissionError(
+        "denied"
+    )
+    await topology.async_refresh()
+    assert _state(hass, expired) == STATE_UNKNOWN
+    topology_client.async_get_network_routers.side_effect = None
+    topology_client.async_get_network_routers.return_value = (ROUTER,)
+    await topology.async_refresh()
+    assert _state(hass, problem) == "off"
+    assert _state(hass, expired) == "0"
+    topology_client.async_get_peers.assert_awaited_once()

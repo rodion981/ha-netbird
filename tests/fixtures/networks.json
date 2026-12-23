@@ -1,1 +1,1 @@
-[{"id":"network-test-id","name":"Home LAN","description":"Test network"}]
+[{"id":"network-test-id","name":"Home LAN","description":"Test network","policies":["policy-test-id"],"resources":["resource-test-id"],"routers":["router-test-id"]}]

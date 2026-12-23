@@ -10,20 +10,32 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.components.repairs import repairs_flow_manager
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import (  # type: ignore[import-untyped]
     MockConfigEntry,
 )
 
-from custom_components.netbird.api import NetBirdSchemaError
+from custom_components.netbird.api import (
+    NetBirdPermissionError,
+    NetBirdSchemaError,
+    NetBirdTransportError,
+)
 from custom_components.netbird.binary_sensor import PARALLEL_UPDATES as BINARY_PARALLEL
 from custom_components.netbird.const import CONF_ACCOUNT_ID, CONF_API_TOKEN, DOMAIN
-from custom_components.netbird.models import NetBirdAccount, NetBirdPeer
+from custom_components.netbird.models import (
+    NetBirdAccount,
+    NetBirdNetwork,
+    NetBirdPeer,
+    NetBirdRouter,
+)
 from custom_components.netbird.sensor import PARALLEL_UPDATES as SENSOR_PARALLEL
 
 ACCOUNT = "account-test-id"
@@ -64,6 +76,7 @@ def cloud_client() -> Iterator[MagicMock]:
         client = client_class.return_value
         client.async_get_account = AsyncMock(return_value=NetBirdAccount(id=ACCOUNT))
         client.async_get_peers = AsyncMock(return_value=(PEER, MINIMAL_PEER))
+        client.async_get_networks = AsyncMock(return_value=())
         yield client
 
 
@@ -315,6 +328,11 @@ async def test_dynamic_peer_lifecycle_without_duplicates(
     assert not current._listeners
 
 
+def _confirm(entry: MockConfigEntry) -> None:
+    lifecycle = entry.runtime_data.peer_lifecycle
+    assert lifecycle.async_confirm_missing(lifecycle.incident)
+
+
 async def test_stale_peer_cleanup_threshold_failure_and_reappearance(
     hass: HomeAssistant, cloud_client: MagicMock
 ) -> None:
@@ -363,6 +381,7 @@ async def test_stale_peer_cleanup_threshold_failure_and_reappearance(
     await hass.async_block_till_done()
     assert not old_coordinator._successful_refresh_listeners
     coordinator = entry.runtime_data.coordinator
+    _confirm(entry)
     for _ in range(9):
         await coordinator.async_refresh()
     await hass.async_block_till_done()
@@ -417,6 +436,8 @@ async def test_stale_peer_cleanup_blocks_foreign_registry_association(
     )
 
     cloud_client.async_get_peers.return_value = (PEER,)
+    await entry.runtime_data.coordinator.async_refresh()
+    _confirm(entry)
     for _ in range(10):
         await coordinator.async_refresh()
     await hass.async_block_till_done()
@@ -442,6 +463,123 @@ async def test_stale_peer_cleanup_blocks_foreign_registry_association(
     assert not [issue for (domain, _), issue in issues.items() if domain == DOMAIN]
 
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_empty_inventory_after_pat_change_requires_current_repair(
+    hass: HomeAssistant, cloud_client: MagicMock
+) -> None:
+    """An HTTP 200 empty list alone cannot authorize deletion after a reload."""
+    assert await async_setup_component(hass, "repairs", {})
+    flow_manager = repairs_flow_manager(hass)
+    assert flow_manager is not None
+    cloud_client.async_get_peers.return_value = (PEER,)
+    entry = await _setup(hass)
+    original = _entity(hass, PEER.id, "connected")
+    assert original is not None
+
+    cloud_client.async_get_peers.return_value = ()
+    await entry.runtime_data.coordinator.async_refresh()
+    issue_id = f"peer_visibility_missing_{entry.entry_id}"
+    pending = await flow_manager.async_init(DOMAIN, data={"issue_id": issue_id})
+    assert pending["step_id"] == "confirm"
+
+    cloud_client.async_get_peers.return_value = (PEER,)
+    await entry.runtime_data.coordinator.async_refresh()
+    cloud_client.async_get_peers.return_value = ()
+    await entry.runtime_data.coordinator.async_refresh()
+    superseded = await flow_manager.async_configure(pending["flow_id"], {})
+    assert superseded["type"] is FlowResultType.ABORT
+    pending = await flow_manager.async_init(DOMAIN, data={"issue_id": issue_id})
+
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_API_TOKEN: "replacement-test-token"}
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    stale = await flow_manager.async_configure(pending["flow_id"], {})
+    assert stale["type"] is FlowResultType.ABORT
+    assert stale["reason"] == "peer_visibility_changed"
+
+    coordinator = entry.runtime_data.coordinator
+    for _ in range(12):
+        await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert _entity(hass, PEER.id, "connected") == original
+    assert _state(hass, original.entity_id).state == STATE_UNAVAILABLE
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+
+    pending = await flow_manager.async_init(DOMAIN, data={"issue_id": issue_id})
+    confirmed = await flow_manager.async_configure(pending["flow_id"], {})
+    assert confirmed["type"] is FlowResultType.CREATE_ENTRY
+    assert _entity(hass, PEER.id, "connected") == original
+    for _ in range(9):
+        await coordinator.async_refresh()
+    assert _entity(hass, PEER.id, "connected") == original
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert _entity(hass, PEER.id, "connected") is None
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_direct_router_reference_blocks_absence_until_topology_recovers(
+    hass: HomeAssistant, cloud_client: MagicMock
+) -> None:
+    """Incomplete sections preserve conflict evidence and reset cleanup counters."""
+    cloud_client.async_get_networks = AsyncMock(
+        return_value=(NetBirdNetwork("network", "Network"),)
+    )
+    cloud_client.async_get_network_resources = AsyncMock(return_value=())
+    cloud_client.async_get_network_routers = AsyncMock(
+        return_value=(
+            NetBirdRouter("router", "network", False, peer_id=MINIMAL_PEER.id),
+        )
+    )
+    entry = await _setup(hass)
+    peer_coordinator = entry.runtime_data.coordinator
+    cloud_client.async_get_peers.return_value = (PEER,)
+    await peer_coordinator.async_refresh()
+    issue_id = f"peer_visibility_router_conflict_{entry.entry_id}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+    cloud_client.async_get_network_routers.side_effect = NetBirdTransportError(
+        "synthetic"
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    peer_coordinator = entry.runtime_data.coordinator
+    topology = entry.runtime_data.topology_coordinator
+    for _ in range(12):
+        await peer_coordinator.async_refresh()
+    assert _entity(hass, MINIMAL_PEER.id, "connected") is not None
+
+    cloud_client.async_get_network_routers.side_effect = None
+    cloud_client.async_get_network_routers.return_value = ()
+    await topology.async_refresh()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    _confirm(entry)
+    for _ in range(9):
+        await peer_coordinator.async_refresh()
+    assert _entity(hass, MINIMAL_PEER.id, "connected") is not None
+    await peer_coordinator.async_refresh()
+    assert _entity(hass, MINIMAL_PEER.id, "connected") is None
+
+
+async def test_confirmed_empty_counts_end_when_a_peer_reappears(
+    hass: HomeAssistant, cloud_client: MagicMock
+) -> None:
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data.coordinator
+    cloud_client.async_get_peers.return_value = ()
+    await coordinator.async_refresh()
+    lifecycle = entry.runtime_data.peer_lifecycle
+    assert lifecycle.async_confirm_missing(lifecycle.incident)
+    for _ in range(9):
+        await coordinator.async_refresh()
+    cloud_client.async_get_peers.return_value = (PEER,)
+    for _ in range(9):
+        await coordinator.async_refresh()
+    assert _entity(hass, MINIMAL_PEER.id, "connected") is not None
+    await coordinator.async_refresh()
+    assert _entity(hass, MINIMAL_PEER.id, "connected") is not None
 
 
 async def test_timestamp_and_reload_unload(
@@ -543,7 +681,180 @@ async def test_ambiguous_peer_device_is_preserved(
         device.id, new_identifiers={identifier, ("other", "foreign")}
     )
     cloud_client.async_get_peers.return_value = (PEER,)
+    await entry.runtime_data.coordinator.async_refresh()
+    _confirm(entry)
     for _ in range(10):
         await entry.runtime_data.coordinator.async_refresh()
     assert devices.async_get(device.id) is not None
+    assert _entity(hass, MINIMAL_PEER.id, "connected") is not None
+
+
+@pytest.mark.parametrize(
+    "scenario", ["partial", "disjoint", "denied", "network_removed", "failure"]
+)
+async def test_missing_peers_need_current_consent(
+    hass: HomeAssistant, cloud_client: MagicMock, scenario: str
+) -> None:
+    if scenario == "network_removed":
+        cloud_client.async_get_networks.return_value = (NetBirdNetwork("n", "Test"),)
+        cloud_client.async_get_network_resources = AsyncMock(return_value=())
+        cloud_client.async_get_network_routers = AsyncMock(
+            return_value=(NetBirdRouter("r", "n", True, peer_id=MINIMAL_PEER.id),)
+        )
+    entry = await _setup(hass)
+    registry = er.async_get(hass)
+    device_registry = dr.async_get(hass)
+    original = _entity(hass, MINIMAL_PEER.id, "connected")
+    assert original
+    assert original.device_id
+    device_registry.async_update_device(original.device_id, name_by_user="Local name")
+    saved = registry.async_update_entity(
+        original.entity_id,
+        disabled_by=er.RegistryEntryDisabler.USER,
+        new_entity_id="binary_sensor.local_connection",
+    )
+    await hass.async_block_till_done()
+    if scenario in ("partial", "disjoint"):
+        cloud_client.async_get_peers.return_value = ()
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_API_TOKEN: "test-replacement"}
+        )
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    peers = entry.runtime_data.coordinator
+    topology = entry.runtime_data.topology_coordinator
+    lifecycle = entry.runtime_data.peer_lifecycle
+    old = lifecycle.incident
+    cloud_client.async_get_peers.return_value = (
+        (NEW_PEER,) if scenario == "disjoint" else (PEER,)
+    )
+    await peers.async_refresh()
+    assert not lifecycle.async_confirm_missing(old)
+    if scenario == "network_removed":
+        assert lifecycle.incident is None
+        cloud_client.async_get_networks.return_value = ()
+        await topology.async_refresh()
+    if scenario in ("denied", "failure"):
+        _confirm(entry)
+        for _ in range(9):
+            await peers.async_refresh()
+        if scenario == "denied":
+            cloud_client.async_get_networks.side_effect = NetBirdPermissionError(
+                "denied"
+            )
+            await topology.async_refresh()
+        else:
+            cloud_client.async_get_peers.side_effect = NetBirdTransportError("failure")
+            await peers.async_refresh()
+            cloud_client.async_get_peers.side_effect = None
+        assert lifecycle.incident is None
+    for _ in range(12):
+        await peers.async_refresh()
+    assert registry.async_get(saved.entity_id) == saved
+    device = device_registry.async_get(original.device_id)
+    assert device
+    assert device.name_by_user == "Local name"
+    if scenario == "denied":
+        assert lifecycle.incident is None
+        cloud_client.async_get_networks.side_effect = None
+        await topology.async_refresh()
+    assert lifecycle.incident is not None
+    assert registry.async_get(saved.entity_id) == saved
+
+
+async def test_two_identically_named_accounts_confirm_only_current_devices(
+    hass: HomeAssistant, cloud_client: MagicMock
+) -> None:
+    assert await async_setup_component(hass, "repairs", {})
+    manager = repairs_flow_manager(hass)
+    assert manager is not None
+    entries = []
+    flows = []
+    registry = er.async_get(hass)
+    devices = dr.async_get(hass)
+    for account in (ACCOUNT, "second-account"):
+        cloud_client.async_get_account.return_value = NetBirdAccount(account)
+        cloud_client.async_get_peers.return_value = (PEER, MINIMAL_PEER)
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            unique_id=account,
+            title="NetBird Cloud",
+            version=3,
+            data={CONF_ACCOUNT_ID: account, CONF_API_TOKEN: TOKEN},
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        entries.append(entry)
+        cloud_client.async_get_peers.return_value = (PEER,)
+        await entry.runtime_data.coordinator.async_refresh()
+        issue_id = f"peer_visibility_missing_{entry.entry_id}"
+        flow = await manager.async_init(DOMAIN, data={"issue_id": issue_id})
+        details = flow["description_placeholders"]
+        assert details
+        assert details["entry"] == entry.entry_id
+        assert details["count"] == "1"
+        parent = devices.async_get_device_by_identifier(
+            (DOMAIN, account), entry.entry_id
+        )
+        candidate = devices.async_get_device_by_identifier(
+            (DOMAIN, f"{account}:{MINIMAL_PEER.id}"), entry.entry_id
+        )
+        assert parent
+        assert candidate
+        assert details["account"] == parent.id
+        assert candidate.id in details["devices"]
+        assert all(
+            value not in repr(details) for value in (account, TOKEN, MINIMAL_PEER.id)
+        )
+        flows.append(flow)
+    first, second = entries
+    cloud_client.async_get_peers.return_value = (MINIMAL_PEER,)
+    await second.runtime_data.coordinator.async_refresh()
+    stale = await manager.async_configure(flows[1]["flow_id"], {})
+    assert stale["type"] is FlowResultType.ABORT
+    result = await manager.async_configure(flows[0]["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    for _ in range(10):
+        cloud_client.async_get_peers.return_value = (PEER,)
+        await first.runtime_data.coordinator.async_refresh()
+        cloud_client.async_get_peers.return_value = (MINIMAL_PEER,)
+        await second.runtime_data.coordinator.async_refresh()
+    assert (
+        registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{ACCOUNT}:{MINIMAL_PEER.id}:connected"
+        )
+        is None
+    )
+    assert registry.async_get_entity_id(
+        "binary_sensor", DOMAIN, f"second-account:{PEER.id}:connected"
+    )
+
+
+async def test_changed_local_device_revokes_consent(
+    hass: HomeAssistant, cloud_client: MagicMock
+) -> None:
+    entry = await _setup(hass)
+    peers = entry.runtime_data.coordinator
+    cloud_client.async_get_peers.return_value = (PEER,)
+    await peers.async_refresh()
+    _confirm(entry)
+    for _ in range(9):
+        await peers.async_refresh()
+    devices = dr.async_get(hass)
+    identifier = (DOMAIN, f"{ACCOUNT}:{MINIMAL_PEER.id}")
+    original = devices.async_get_device_by_identifier(identifier, entry.entry_id)
+    assert original
+    devices.async_update_device(original.id, new_identifiers={(DOMAIN, "other")})
+    await peers.async_refresh()
+    lifecycle = entry.runtime_data.peer_lifecycle
+    assert lifecycle.confirmation_details() is None
+    assert not lifecycle.async_confirm_missing(lifecycle.incident)
+    replacement = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={identifier}
+    )
+    for _ in range(11):
+        await peers.async_refresh()
+    assert lifecycle.incident is not None
+    assert devices.async_get(replacement.id) is not None
     assert _entity(hass, MINIMAL_PEER.id, "connected") is not None

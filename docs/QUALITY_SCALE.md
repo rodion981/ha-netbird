@@ -1,8 +1,8 @@
 # NetBird integration quality evidence
 
-<!-- netbird-doc-contract: {"release":"1.0.6","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.1.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 
-This is the project's evidence checklist for release `1.0.6`, covering NetBird Cloud and self-hosted deployments. It is **not** a Home Assistant Core quality-tier award. The protected self-hosted lifecycle check passed, with the non-empty self-hosted peer case explicitly retained as a release-evidence limitation below. Recheck the [current Home Assistant rules](https://developers.home-assistant.io/docs/core/integration-quality-scale/rules/) before claiming a tier. Evidence below points to repository code, tests, and named hosted runs, not to a production installation.
+This checklist covers `1.1.0-rc.1` on NetBird Cloud and self-hosted deployments. Results explicitly tied to older releases are historical. It is **not** a Home Assistant Core quality-tier award. The protected self-hosted lifecycle check passed, with the non-empty self-hosted peer case explicitly retained as a release-evidence limitation below. Recheck the [current Home Assistant rules](https://developers.home-assistant.io/docs/core/integration-quality-scale/rules/) before claiming a tier. Evidence below points to repository code, tests, and named hosted runs, not to a production installation.
 
 ## Reproducible gate
 
@@ -30,7 +30,7 @@ Evidence classes remain separate:
 
 - Local static evidence: Ruff and mypy run in the developer environment.
 - Local runtime evidence: pytest runs in Linux/WSL against anonymized fixtures and mocked responses.
-- Hosted evidence: release publication requires the v1.0.6 tag workflow to pass quality, hassfest, HACS validation, and Gitleaks on the release commit.
+- Hosted evidence: publication requires quality, hassfest, HACS validation, and Gitleaks on the release commit.
 - Release evidence: [v1.0.6](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6), its tag workflow, the official NetBird brand asset, and the direct HACS repository button form the release evidence.
 - HACS default-catalog evidence: [hacs/default PR #11339](https://github.com/hacs/default/pull/11339) was approved and merged on 20 October 2026. This confirms catalog inclusion; installation and frontend behavior remain separate evidence.
 - Live API evidence: the protected [manual live API contract run](https://github.com/rodion981/ha-netbird/actions/runs/36159603786/job/108170984157) passed on 25 September 2026 for the account, peer, network, resource, router, and peer-group input shapes used by v0.3.0. This is point-in-time shape evidence only; it does not verify derived entities or reachability.
@@ -38,6 +38,24 @@ Evidence classes remain separate:
 - Frontend and installation evidence must be recorded separately from automated test results when performed.
 
 ## Implemented rule evidence
+
+Peer Security & Network Health in `1.1.0-rc.1` uses only the five existing
+GET endpoints. The request budget regression exercises setup, reload and an aligned
+five-minute window with 0, 1 and 5 networks. Peer health totals require complete
+reported values. The setup settings snapshot uses a validated allowlist and has
+no independent poll. Redundancy and policy warnings consume cached peer and topology
+data. Inconsistent topology sections suspend dependent warnings and resource cleanup.
+Any missing peer requires a local confirmation bound to the loaded entry and
+current peer inventory, followed by ten successful polls. Changes or failed
+refreshes revoke consent. Self-hosted validation also checks section inventories. Direct router conflicts and incomplete router data for
+known networks also suspend peer cleanup. A disposable HA 2026.9.3 rehearsal
+with mocked NetBird responses compared 24 existing registry entries and rendered
+both dashboard templates before and after upgrading and restoring the backup.
+Rolling back the code alone left nine inactive new registry entries. Restoring
+the pre-upgrade backup removed those residual entries.
+See [API tests](../tests/test_api.py), [polling regression](../tests/test_polling_regressions.py),
+[peer lifecycle tests](../tests/test_entities.py), and
+[topology entity tests](../tests/test_topology_entities.py).
 
 | Rule or behavior | Evidence |
 | --- | --- |

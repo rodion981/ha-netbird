@@ -1,4 +1,4 @@
-"""Typed snapshots returned by the NetBird Cloud API."""
+"""Typed snapshots returned by the NetBird API."""
 
 from __future__ import annotations
 
@@ -11,6 +11,30 @@ class NetBirdAccount:
     """Normalized NetBird account snapshot."""
 
     id: str
+    settings: NetBirdAccountSettings | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class NetBirdAccountSettings:
+    """Allowlisted settings from the existing account request at setup."""
+
+    peer_login_expiration_enabled: bool | None = None
+    peer_login_expiration: int | None = None
+    peer_inactivity_expiration_enabled: bool | None = None
+    peer_inactivity_expiration: int | None = None
+    auto_update_version: str | None = None
+    auto_update_always: bool | None = None
+    pq_mlkem_mode: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class NetBirdPeerLocalFlags:
+    """Selected client local settings as reported by Management."""
+
+    disable_dns: bool | None = None
+    disable_client_routes: bool | None = None
+    disable_firewall: bool | None = None
+    server_ssh_allowed: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +71,7 @@ class NetBirdPeer:
     accessible_peers_count: int | None = None
     group_ids: tuple[str, ...] | None = None
     groups_present: bool = False
+    local_flags: NetBirdPeerLocalFlags = NetBirdPeerLocalFlags()
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +89,12 @@ class NetBirdNetwork:
     id: str
     name: str
     description: str | None = None
+    policy_ids: tuple[str, ...] | None = None
+    policies_present: bool = False
+    resource_ids: tuple[str, ...] | None = None
+    router_ids: tuple[str, ...] | None = None
+    resource_ids_valid: bool = True
+    router_ids_valid: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +107,8 @@ class NetBirdResource:
     address: str
     type: str
     enabled: bool
+    group_ids: tuple[str, ...] | None = None
+    groups_present: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +120,8 @@ class NetBirdRouter:
     enabled: bool
     peer_id: str | None = None
     peer_group_ids: tuple[str, ...] = ()
+    metric: int | None = None
+    masquerade: bool | None = None
 
 
 def confirmed_connections(peers: tuple[NetBirdPeer, ...]) -> int | None:

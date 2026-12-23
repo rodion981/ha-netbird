@@ -74,6 +74,24 @@
     "unknown": {"message": "An unexpected NetBird API error occurred. Setup will retry."}
   },
   "issues": {
+    "peer_visibility_missing": {
+      "title": "Missing NetBird peers for entry {entry}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Confirm peer cleanup",
+            "description": "Review the [NetBird account device](/config/devices/device/{account}) for integration entry {entry}. Candidates for removal from Home Assistant: {count}. Review each device: {devices}. Check token permissions and verify as a NetBird administrator that each peer was deleted. Confirmation starts ten more successful checks before Home Assistant can remove the devices, entities and their registry settings."
+          }
+        },
+        "abort": {
+          "peer_visibility_changed": "Peer visibility or the loaded integration entry changed. Reopen the repair and check the current account state."
+        }
+      }
+    },
+    "peer_visibility_router_conflict": {
+      "title": "NetBird peer cleanup paused for entry {entry}",
+      "description": "Check permissions, topology availability and router references. A new confirmation is required after recovery."
+    },
     "stale_peer_cleanup_blocked": {
       "title": "Stale NetBird peer cleanup blocked",
       "description": "Home Assistant kept a stale NetBird peer because its device has registry associations not owned by this integration entry. Review the device and its entities, remove foreign associations only if they are no longer needed, and allow the next successful NetBird refresh to retry cleanup."
@@ -81,6 +99,13 @@
   },
   "entity": {
     "binary_sensor": {
+      "disable_dns": {"name": "Client DNS management disabled"},
+      "disable_client_routes": {"name": "Client routes disabled"},
+      "disable_firewall": {"name": "Client firewall management disabled"},
+      "server_ssh_allowed": {"name": "Client allows NetBird SSH"},
+      "collection_problem": {"name": "Collection problem"},
+      "enabled_resources_without_policies": {"name": "Enabled resources without network policies"},
+      "routing_redundancy_lost": {"name": "Routing peer redundancy lost"},
       "connected": {"name": "Connection"},
       "login_expired": {"name": "Login expired"},
       "approval_required": {"name": "Approval required"},
@@ -90,6 +115,11 @@
       "resource_routing_available": {"name": "Routing available"}
     },
     "sensor": {
+      "expired_login_count": {"name": "Peers with expired logins"},
+      "pending_approval_count": {"name": "Peers pending approval"},
+      "firewall_disabled_count": {"name": "Peers reporting firewall management disabled"},
+      "setup_settings_snapshot": {"name": "Account settings captured at setup"},
+      "applied_policy_count": {"name": "Applied policies"},
       "last_seen": {"name": "Last seen"},
       "ip_address": {"name": "IP address"},
       "accessible_peers": {"name": "Accessible peers"},

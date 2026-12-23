@@ -2,6 +2,10 @@
   "entity": {
     "binary_sensor": {
       "ssh_enabled": {"default": "mdi:console"},
+      "server_ssh_allowed": {"default": "mdi:console"},
+      "disable_dns": {"default": "mdi:dns"},
+      "disable_client_routes": {"default": "mdi:routes"},
+      "disable_firewall": {"default": "mdi:shield-off-outline"},
       "ephemeral": {"default": "mdi:timer-sand"},
       "resource_enabled": {"default": "mdi:toggle-switch-outline"},
       "resource_routing_available": {"default": "mdi:routes"}
@@ -15,12 +19,16 @@
       "operating_system": {"default": "mdi:monitor"},
       "peer_count": {"default": "mdi:devices"},
       "connected_peer_count": {"default": "mdi:lan-connect"},
+      "expired_login_count": {"default": "mdi:account-clock-outline"},
+      "pending_approval_count": {"default": "mdi:account-check-outline"},
+      "firewall_disabled_count": {"default": "mdi:shield-off-outline"},
       "network_count": {"default": "mdi:lan"},
       "resource_count": {"default": "mdi:folder-network"},
       "enabled_resource_count": {"default": "mdi:folder-check"},
       "router_count": {"default": "mdi:router-network"},
       "enabled_router_count": {"default": "mdi:router-network"},
       "connected_routing_peers": {"default": "mdi:routes"},
+      "applied_policy_count": {"default": "mdi:shield-check-outline"},
       "resource_address": {"default": "mdi:ip-network"},
       "resource_type": {"default": "mdi:shape"}
     }

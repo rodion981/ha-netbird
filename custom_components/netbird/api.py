@@ -24,8 +24,10 @@ from .const import API_BASE_URL, API_TIMEOUT_SECONDS
 from .deployment import NetBirdBlockedAddressError
 from .models import (
     NetBirdAccount,
+    NetBirdAccountSettings,
     NetBirdNetwork,
     NetBirdPeer,
+    NetBirdPeerLocalFlags,
     NetBirdResource,
     NetBirdRouter,
     NetBirdSnapshot,
@@ -151,7 +153,10 @@ class NetBirdApiClient:
             )
 
         account = _require_mapping(accounts[0], "account")
-        return NetBirdAccount(id=_required_identifier(account, "account"))
+        return NetBirdAccount(
+            id=_required_identifier(account, "account"),
+            settings=_parse_account_settings(account.get("settings")),
+        )
 
     async def async_get_peers(self) -> tuple[NetBirdPeer, ...]:
         """Return normalized peers available to the PAT."""
@@ -392,10 +397,11 @@ def _optional_string_tuple(data: Mapping[str, Any], field: str) -> tuple[str, ..
     return tuple(value)
 
 
-def _peer_group_ids(
+def _group_ids(
     data: Mapping[str, Any],
+    context: str,
 ) -> tuple[bool, tuple[str, ...] | None]:
-    """Preserve absent, null, empty, and populated peer group states."""
+    """Preserve absent, null, empty, and populated group states."""
     if "groups" not in data:
         return False, None
 
@@ -404,22 +410,94 @@ def _peer_group_ids(
         return True, None
     if not isinstance(value, list):
         raise NetBirdSchemaError(
-            "NetBird peer groups must be a list of objects or null"
+            f"NetBird {context} groups must be a list of objects or null"
         )
 
     group_ids = tuple(
         _required_identifier(
-            _require_mapping(group, f"peer group[{index}]"),
-            f"peer group[{index}]",
+            _require_mapping(group, f"{context} group[{index}]"),
+            f"{context} group[{index}]",
         )
         for index, group in enumerate(value)
     )
     return True, group_ids
 
 
+def _reported_bool(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _reported_int(value: Any, minimum: int = 0) -> int | None:
+    return value if type(value) is int and value >= minimum else None
+
+
+def _reported_ids(value: Any) -> tuple[str, ...] | None:
+    if isinstance(value, list) and all(
+        isinstance(item, str) and item.strip() for item in value
+    ):
+        return tuple(value)
+    return None
+
+
+def _parse_account_settings(value: Any) -> NetBirdAccountSettings | None:
+    if not isinstance(value, dict):
+        return None
+    update_version = value.get("auto_update_version")
+    pq_mode = value.get("pq_mlkem_mode")
+    settings = NetBirdAccountSettings(
+        peer_login_expiration_enabled=_reported_bool(
+            value.get("peer_login_expiration_enabled")
+        ),
+        peer_login_expiration=_reported_int(value.get("peer_login_expiration")),
+        peer_inactivity_expiration_enabled=_reported_bool(
+            value.get("peer_inactivity_expiration_enabled")
+        ),
+        peer_inactivity_expiration=_reported_int(
+            value.get("peer_inactivity_expiration")
+        ),
+        auto_update_version=(
+            update_version
+            if isinstance(update_version, str)
+            and re.fullmatch(
+                r"disabled|latest|v?[0-9]{1,6}(?:\.[0-9]{1,6}){2}", update_version
+            )
+            else None
+        ),
+        auto_update_always=_reported_bool(value.get("auto_update_always")),
+        pq_mlkem_mode=pq_mode if pq_mode in ("off", "permissive", "strict") else None,
+    )
+    return settings if settings != NetBirdAccountSettings() else None
+
+
+def _parse_local_flags(value: Any, version: str | None) -> NetBirdPeerLocalFlags:
+    if not isinstance(value, dict):
+        return NetBirdPeerLocalFlags()
+
+    # Management can serialize zero-valued flags for clients that never sent them.
+    client_version = re.fullmatch(
+        r"v?([0-9]{1,6})\.([0-9]{1,6})\.[0-9]{1,6}", version or ""
+    )
+    supports_flags = client_version is not None and (
+        int(client_version[1]),
+        int(client_version[2]),
+    ) >= (0, 61)
+
+    def reported_flag(key: str) -> bool | None:
+        flag = _reported_bool(value.get(key))
+        return flag if supports_flags or flag is True else None
+
+    return NetBirdPeerLocalFlags(
+        disable_dns=reported_flag("disable_dns"),
+        disable_client_routes=reported_flag("disable_client_routes"),
+        disable_firewall=reported_flag("disable_firewall"),
+        server_ssh_allowed=reported_flag("server_ssh_allowed"),
+    )
+
+
 def _parse_peer(data: Mapping[str, Any]) -> NetBirdPeer:
     """Normalize one peer while tolerating omitted optional fields."""
-    groups_present, group_ids = _peer_group_ids(data)
+    groups_present, group_ids = _group_ids(data, "peer")
+    version = _optional_string(data, "version")
     return NetBirdPeer(
         id=_required_identifier(data, "peer"),
         name=_optional_string(data, "name"),
@@ -432,7 +510,7 @@ def _parse_peer(data: Mapping[str, Any]) -> NetBirdPeer:
         os=_optional_string(data, "os"),
         kernel_version=_optional_string(data, "kernel_version"),
         geoname_id=_optional_int(data, "geoname_id"),
-        version=_optional_string(data, "version"),
+        version=version,
         ssh_enabled=_optional_bool(data, "ssh_enabled"),
         user_id=_optional_string(data, "user_id"),
         hostname=_optional_string(data, "hostname"),
@@ -453,18 +531,31 @@ def _parse_peer(data: Mapping[str, Any]) -> NetBirdPeer:
         accessible_peers_count=_optional_int(data, "accessible_peers_count"),
         group_ids=group_ids,
         groups_present=groups_present,
+        local_flags=_parse_local_flags(data.get("local_flags"), version),
     )
 
 
 def _parse_network(data: Mapping[str, Any]) -> NetBirdNetwork:
+    resource_ids = _reported_ids(data.get("resources"))
+    router_ids = _reported_ids(data.get("routers"))
     return NetBirdNetwork(
         id=_validated_path_id(_required_identifier(data, "network"), "network"),
         name=_required_string(data, "name", "network"),
         description=_optional_string(data, "description"),
+        policy_ids=_reported_ids(data.get("policies")),
+        policies_present="policies" in data,
+        resource_ids=resource_ids,
+        router_ids=router_ids,
+        resource_ids_valid=data.get("resources") is None or resource_ids is not None,
+        router_ids_valid=data.get("routers") is None or router_ids is not None,
     )
 
 
 def _parse_resource(data: Mapping[str, Any], network_id: str) -> NetBirdResource:
+    try:
+        groups_present, group_ids = _group_ids(data, "resource")
+    except NetBirdSchemaError:
+        groups_present, group_ids = True, None
     return NetBirdResource(
         id=_required_identifier(data, "resource"),
         network_id=network_id,
@@ -472,18 +563,27 @@ def _parse_resource(data: Mapping[str, Any], network_id: str) -> NetBirdResource
         address=_required_string(data, "address", "resource"),
         type=_required_string(data, "type", "resource"),
         enabled=_required_bool(data, "enabled", "resource"),
+        group_ids=group_ids,
+        groups_present=groups_present,
     )
 
 
 def _parse_router(data: Mapping[str, Any], network_id: str) -> NetBirdRouter:
     peer_group_ids = _optional_string_tuple(data, "peer_groups")
+    peer_id = _optional_string(data, "peer") or None
+    if (peer_id is not None and not peer_id.strip()) or any(
+        not group.strip() for group in peer_group_ids
+    ):
+        raise NetBirdSchemaError("NetBird router target id is invalid")
     return NetBirdRouter(
         id=_required_identifier(data, "router"),
         network_id=network_id,
         enabled=_required_bool(data, "enabled", "router"),
         # Group routers can serialize the unused concrete peer as "".
-        peer_id=_optional_string(data, "peer") or None,
+        peer_id=peer_id,
         peer_group_ids=peer_group_ids,
+        metric=_reported_int(data.get("metric"), minimum=1),
+        masquerade=_reported_bool(data.get("masquerade")),
     )
 
 

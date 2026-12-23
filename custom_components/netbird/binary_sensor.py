@@ -13,6 +13,7 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -20,9 +21,18 @@ from . import NetBirdConfigEntry
 from .const import DOMAIN
 from .entity import NetBirdPeerEntity
 from .models import NetBirdPeer, NetBirdResource
-from .topology_entity import NetBirdResourceEntity
+from .topology_entity import NetBirdNetworkEntity, NetBirdResourceEntity
 
 PARALLEL_UPDATES = 0
+
+LOCAL_FLAG_KEYS = (
+    "disable_dns",
+    "disable_client_routes",
+    "disable_firewall",
+    "server_ssh_allowed",
+)
+
+NETWORK_HEALTH_KEYS = ("enabled_resources_without_policies", "routing_redundancy_lost")
 
 DESCRIPTIONS = (
     BinarySensorEntityDescription(
@@ -52,6 +62,15 @@ DESCRIPTIONS = (
         translation_key="ephemeral",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    *(
+        BinarySensorEntityDescription(
+            key=key,
+            translation_key=key,
+            entity_category=EntityCategory.DIAGNOSTIC,
+            entity_registry_enabled_default=False,
+        )
+        for key in LOCAL_FLAG_KEYS
+    ),
 )
 
 BINARY_VALUE_GETTERS: dict[str, Callable[[NetBirdPeer], bool | None]] = {
@@ -60,6 +79,10 @@ BINARY_VALUE_GETTERS: dict[str, Callable[[NetBirdPeer], bool | None]] = {
     "approval_required": lambda peer: peer.approval_required,
     "ssh_enabled": lambda peer: peer.ssh_enabled,
     "ephemeral": lambda peer: peer.ephemeral,
+    "disable_dns": lambda peer: peer.local_flags.disable_dns,
+    "disable_client_routes": lambda peer: peer.local_flags.disable_client_routes,
+    "disable_firewall": lambda peer: peer.local_flags.disable_firewall,
+    "server_ssh_allowed": lambda peer: peer.local_flags.server_ssh_allowed,
 }
 
 
@@ -71,6 +94,7 @@ async def async_setup_entry(
     """Create applicable entities now and when new peers are discovered."""
     coordinator = entry.runtime_data.coordinator
     known_entities: set[tuple[str, str]] = set()
+    async_add_entities([NetBirdCollectionHealthBinarySensor(entry)])
 
     @callback
     def add_new_entities() -> None:
@@ -96,8 +120,11 @@ async def async_setup_entry(
             for description in DESCRIPTIONS:
                 identity = (peer.id, description.key)
                 if identity in known_entities or (
-                    description.key == "approval_required"
-                    and peer.approval_required is None
+                    (
+                        description.key == "approval_required"
+                        or description.key in LOCAL_FLAG_KEYS
+                    )
+                    and BINARY_VALUE_GETTERS[description.key](peer) is None
                 ):
                     continue
                 known_entities.add(identity)
@@ -131,7 +158,8 @@ async def async_setup_entry(
             is not None
         )
         entities: list[
-            NetBirdResourceEnabledBinarySensor
+            NetBirdNetworkHealthBinarySensor
+            | NetBirdResourceEnabledBinarySensor
             | NetBirdResourceRoutingAvailableBinarySensor
         ] = []
         for item in topology.data.networks:
@@ -147,6 +175,17 @@ async def async_setup_entry(
                 name=item.network.name,
                 via_device_id=account_device.id,
             )
+            for key in NETWORK_HEALTH_KEYS:
+                unique_id = (
+                    f"{entry.runtime_data.account_id}:network:{item.network.id}:{key}"
+                )
+                if unique_id not in known_resource_entities:
+                    known_resource_entities.add(unique_id)
+                    entities.append(
+                        NetBirdNetworkHealthBinarySensor(
+                            entry, item.network.id, key, account_device.id
+                        )
+                    )
             for resource in item.resources or ():
                 enabled_unique_id = (
                     f"{entry.runtime_data.account_id}:network:{item.network.id}:"
@@ -176,6 +215,127 @@ async def async_setup_entry(
 
     add_new_resource_entities()
     entry.async_on_unload(topology.async_add_listener(add_new_resource_entities))
+
+
+class NetBirdCollectionHealthBinarySensor(BinarySensorEntity):
+    """Report collection failures even when affected data entities are unavailable."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "collection_problem"
+
+    def __init__(self, entry: NetBirdConfigEntry) -> None:
+        runtime = entry.runtime_data
+        self._peers = runtime.coordinator
+        self._topology = runtime.topology_coordinator
+        self._attr_unique_id = f"{runtime.account_id}:collection_problem"
+        self._attr_capability_attributes = {"netbird_key": "collection_problem"}
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, runtime.account_id)},
+            manufacturer="NetBird",
+            name="NetBird account",
+        )
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._last_status = self._status()
+        self.async_on_remove(self._peers.async_add_listener(self._handle_update))
+        self.async_on_remove(self._topology.async_add_listener(self._handle_update))
+
+    @callback
+    def _handle_update(self) -> None:
+        status = self._status()
+        if status != self._last_status:
+            self._last_status = status
+            self.async_write_ha_state()
+
+    def _status(self) -> tuple[bool, bool, int | None, bool]:
+        topology_failed = not self._topology.last_update_success
+        snapshot = self._topology.data
+        return (
+            not self._peers.last_update_success,
+            topology_failed,
+            snapshot.incomplete_sections
+            if not topology_failed and snapshot is not None
+            else None,
+            self._peers.visibility_incomplete,
+        )
+
+    @property
+    @override
+    def is_on(self) -> bool:
+        peer_failed, topology_failed, incomplete, visibility = self._status()
+        return peer_failed or topology_failed or bool(incomplete) or visibility
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, object]:
+        peer_failed, topology_failed, incomplete, visibility = self._status()
+        return {
+            "peer_collection_failed": peer_failed,
+            "topology_collection_failed": topology_failed,
+            "incomplete_topology_sections": incomplete,
+            "peer_visibility_incomplete": visibility,
+        }
+
+
+class NetBirdNetworkHealthBinarySensor(NetBirdNetworkEntity, BinarySensorEntity):
+    """Report policy review and Management routing redundancy signals."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, entry: NetBirdConfigEntry, network_id: str, key: str, via_device_id: str
+    ) -> None:
+        super().__init__(entry, network_id, key, via_device_id)
+        self._attr_translation_key = key
+        self._checks_routing = key == "routing_redundancy_lost"
+        self._peers = entry.runtime_data.coordinator
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if self._checks_routing:
+            self.async_on_remove(
+                self._peers.async_add_listener(self._handle_coordinator_update)
+            )
+
+    @property
+    @override
+    def available(self) -> bool:
+        item = self.network_topology
+        return (
+            super().available
+            and item is not None
+            and (
+                item.routers is not None and self._peers.last_update_success
+                if self._checks_routing
+                else item.resources is not None
+            )
+        )
+
+    @property
+    @override
+    def is_on(self) -> bool | None:
+        item = self.network_topology
+        if item is None or not self.available:
+            return None
+        if self._checks_routing:
+            if self._peers.visibility_incomplete:
+                return None
+            return self.coordinator.network_routing_health(
+                self._network_id, self._peers.data
+            ).redundancy_lost
+        policies = item.network.policy_ids
+        if policies is None:
+            return None
+        return not policies and any(
+            resource.enabled for resource in item.resources or ()
+        )
 
 
 class NetBirdPeerBinarySensor(NetBirdPeerEntity, BinarySensorEntity):
@@ -279,4 +439,9 @@ class NetBirdResourceRoutingAvailableBinarySensor(
             if self._peer_coordinator.last_update_success
             else None
         )
-        return self.coordinator.routing_available(self._network_id, peers)
+        result = self.coordinator.routing_available(self._network_id, peers)
+        if result is False and self._peer_coordinator.visibility_incomplete:
+            item = self.coordinator.network_by_id(self._network_id)
+            if item and any(r.enabled and r.peer_group_ids for r in item.routers or ()):
+                return None
+        return result

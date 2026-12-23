@@ -4,32 +4,159 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import (  # type: ignore[import-untyped]
     MockConfigEntry,
+    async_fire_time_changed,
 )
 
 from custom_components.netbird.api import (
+    NetBirdApiClient,
     NetBirdAuthenticationError,
     NetBirdRateLimitError,
+    NetBirdSchemaError,
     NetBirdTransportError,
 )
 from custom_components.netbird.config_flow import (
     NetBirdConfigFlow,
     _async_validate_topology_contract,
 )
-from custom_components.netbird.const import CONF_API_URL, CONF_CA_CERTIFICATE, DOMAIN
+from custom_components.netbird.const import (
+    CONF_ACCOUNT_ID,
+    CONF_API_TOKEN,
+    CONF_API_URL,
+    CONF_CA_CERTIFICATE,
+    CONF_DEPLOYMENT_TYPE,
+    DEPLOYMENT_CLOUD,
+    DEPLOYMENT_SELF_HOSTED,
+    DOMAIN,
+)
 from custom_components.netbird.coordinator import NetBirdPeerCoordinator
 from custom_components.netbird.deployment import NetBirdResolutionError
 from custom_components.netbird.models import NetBirdNetwork
 from custom_components.netbird.topology import NetBirdTopologyCoordinator
+
+
+@pytest.mark.parametrize(
+    ("network_count", "deployment"),
+    [
+        (0, DEPLOYMENT_CLOUD),
+        (1, DEPLOYMENT_CLOUD),
+        (5, DEPLOYMENT_CLOUD),
+        (1, DEPLOYMENT_SELF_HOSTED),
+    ],
+)
+async def test_setup_reload_and_five_minute_polling_budget(
+    hass: HomeAssistant, freezer: Any, network_count: int, deployment: str
+) -> None:
+    """Preserve the 1.0.6 request budget and registry choices across reload."""
+    account_id = "polling-account"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_ACCOUNT_ID: account_id,
+            CONF_API_TOKEN: "synthetic",
+            CONF_DEPLOYMENT_TYPE: deployment,
+            **(
+                {CONF_API_URL: "https://192.0.2.20"}
+                if deployment == DEPLOYMENT_SELF_HOSTED
+                else {}
+            ),
+        },
+        unique_id=account_id,
+        version=3,
+    )
+    entry.add_to_hass(hass)
+    networks = [
+        {"id": f"network-{index}", "name": f"Network {index}"}
+        for index in range(network_count)
+    ]
+    expected_setup = Counter(
+        ["/api/accounts", "/api/peers", "/api/networks"]
+        + [
+            f"/api/networks/network-{index}/{section}"
+            for index in range(network_count)
+            for section in ("resources", "routers")
+        ]
+    )
+    requests: list[str] = []
+
+    async def get_json(path: str) -> list[dict[str, Any]]:
+        requests.append(path)
+        if path == "/api/accounts":
+            return [
+                {"id": account_id, "settings": {"peer_login_expiration_enabled": True}}
+            ]
+        if path == "/api/peers":
+            return [
+                {
+                    "id": f"peer-{index}",
+                    "name": f"Peer {index}",
+                    "version": "0.85.2",
+                    "login_expired": False,
+                    "approval_required": False,
+                    "local_flags": {
+                        "disable_dns": False,
+                        "disable_client_routes": False,
+                        "disable_firewall": False,
+                        "server_ssh_allowed": False,
+                    },
+                }
+                for index in range(1, 65 if network_count == 5 else 2)
+            ]
+        if path == "/api/networks":
+            return networks
+        return []
+
+    with patch(
+        "custom_components.netbird.api.NetBirdApiClient._async_get_json",
+        side_effect=get_json,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert Counter(requests) == expected_setup
+
+        registry = er.async_get(hass)
+        unique_id = f"{account_id}:peer-1:connected"
+        entity_id = registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
+        assert entity_id is not None
+        registry.async_update_entity(
+            entity_id, disabled_by=er.RegistryEntryDisabler.USER
+        )
+        await hass.async_block_till_done()
+
+        requests.clear()
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert Counter(requests) == expected_setup
+        assert (
+            registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
+            == entity_id
+        )
+        entity = registry.async_get(entity_id)
+        assert entity is not None
+        assert entity.disabled_by is er.RegistryEntryDisabler.USER
+
+        requests.clear()
+        for _ in range(5):
+            freezer.tick(timedelta(seconds=60))
+            async_fire_time_changed(hass, datetime.now(UTC))
+            await hass.async_block_till_done()
+        expected_window = expected_setup.copy()
+        del expected_window["/api/accounts"]
+        expected_window["/api/peers"] = 5
+        assert Counter(requests) == expected_window
+        assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.mark.parametrize(
@@ -248,3 +375,30 @@ async def test_listener_can_unsubscribe_during_refresh(
     await coordinator.async_refresh()
     await coordinator.async_refresh()
     assert calls == [coordinator.data]
+
+
+@pytest.mark.parametrize("section", ["routers", "resources"])
+@pytest.mark.parametrize("inventory", [{}, ["missing"]])
+async def test_setup_and_runtime_agree_on_invalid_inventory(
+    hass: HomeAssistant, section: str, inventory: object
+) -> None:
+    client = NetBirdApiClient(AsyncMock(), "synthetic")
+    data = {
+        "/api/networks": [{"id": "n", "name": "Test", section: inventory}],
+        "/api/networks/n/resources": [],
+        "/api/networks/n/routers": [],
+    }
+    with patch.object(
+        NetBirdApiClient, "_async_get_json", side_effect=lambda path: data[path]
+    ) as requests:
+        with pytest.raises(NetBirdSchemaError):
+            await _async_validate_topology_contract(client)
+        assert requests.await_count <= 3
+        requests.reset_mock()
+        topology = NetBirdTopologyCoordinator(
+            hass, MockConfigEntry(domain=DOMAIN), client
+        )
+        snapshot = await topology._async_update_data()
+        assert snapshot.incomplete_sections == 1
+        assert getattr(snapshot.networks[0], section) is None
+        assert requests.await_count == 3

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 import yaml  # type: ignore[import-untyped]
+from packaging.version import Version
 
 ROOT = Path(__file__).parents[1]
 INTEGRATION = ROOT / "custom_components" / "netbird"
@@ -82,11 +83,9 @@ def test_release_versions_match() -> None:
         _documentation_contract(path)["release"] for path in DOCUMENTATION_PATHS
     }
 
-    assert documented_versions == {
-        manifest["version"],
-        pyproject["project"]["version"],
-        locked_project["version"],
-    }
+    assert documented_versions == {manifest["version"]}
+    assert pyproject["project"]["version"] == locked_project["version"]
+    assert Version(manifest["version"]) == Version(locked_project["version"])
     assert f"## [{manifest['version']}]" in _read(ROOT / "CHANGELOG.md")
 
 
@@ -191,8 +190,15 @@ def test_icons_cover_entities_without_device_class() -> None:
     entities = json.loads(_read(INTEGRATION / "strings.json"))["entity"]
     icons = json.loads(_read(INTEGRATION / "icons.json"))["entity"]
     for platform, native in {
-        "binary_sensor": {"connected", "approval_required", "login_expired"},
-        "sensor": {"last_seen", "last_login"},
+        "binary_sensor": {
+            "connected",
+            "approval_required",
+            "login_expired",
+            "collection_problem",
+            "enabled_resources_without_policies",
+            "routing_redundancy_lost",
+        },
+        "sensor": {"last_seen", "last_login", "setup_settings_snapshot"},
     }.items():
         assert set(icons[platform]) == set(entities[platform]) - native
         assert all(

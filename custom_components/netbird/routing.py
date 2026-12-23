@@ -16,6 +16,15 @@ class NetBirdRoutingPeerResolution:
     complete: bool
 
 
+@dataclass(frozen=True, slots=True)
+class NetBirdRoutingHealth:
+    """Management connection signals shared by one network's entities."""
+
+    available: bool | None = None
+    connected_count: int | None = None
+    redundancy_lost: bool | None = None
+
+
 def resolve_routing_peer_ids(
     routers: tuple[NetBirdRouter, ...] | None,
     peers: tuple[NetBirdPeer, ...] | None,
@@ -67,26 +76,36 @@ def resolve_routing_peer_ids(
     )
 
 
+def routing_health(
+    routers: tuple[NetBirdRouter, ...] | None,
+    peers: tuple[NetBirdPeer, ...] | None,
+) -> NetBirdRoutingHealth:
+    """Derive connection and redundancy signals from the same candidates."""
+    resolution = resolve_routing_peer_ids(routers, peers)
+    if not resolution.peer_ids:
+        if resolution.complete:
+            return NetBirdRoutingHealth(False, 0, False)
+        return NetBirdRoutingHealth()
+
+    assert peers is not None
+    peers_by_id = {peer.id: peer for peer in peers}
+    states = tuple(peers_by_id[peer_id].connected for peer_id in resolution.peer_ids)
+    connected = sum(state is True for state in states)
+    if not resolution.complete or None in states:
+        return NetBirdRoutingHealth(available=True if connected else None)
+    return NetBirdRoutingHealth(
+        available=connected > 0,
+        connected_count=connected,
+        redundancy_lost=len(states) >= 2 and connected < 2,
+    )
+
+
 def count_connected_routing_peers(
     routers: tuple[NetBirdRouter, ...] | None,
     peers: tuple[NetBirdPeer, ...] | None,
 ) -> int | None:
     """Count connected routing peers only when the result is authoritative."""
-    resolution = resolve_routing_peer_ids(routers, peers)
-    if not resolution.complete:
-        return None
-    if not resolution.peer_ids:
-        return 0
-
-    assert peers is not None
-    peers_by_id = {peer.id: peer for peer in peers}
-    connection_states = (
-        peers_by_id[peer_id].connected for peer_id in resolution.peer_ids
-    )
-    states = tuple(connection_states)
-    if any(state is None for state in states):
-        return None
-    return sum(state is True for state in states)
+    return routing_health(routers, peers).connected_count
 
 
 def resource_routing_available(
@@ -98,15 +117,4 @@ def resource_routing_available(
     if not resource_enabled:
         return False
 
-    resolution = resolve_routing_peer_ids(routers, peers)
-    if not resolution.peer_ids:
-        return False if resolution.complete else None
-
-    assert peers is not None
-    peers_by_id = {peer.id: peer for peer in peers}
-    states = tuple(peers_by_id[peer_id].connected for peer_id in resolution.peer_ids)
-    if any(state is True for state in states):
-        return True
-    if not resolution.complete or any(state is None for state in states):
-        return None
-    return False
+    return routing_health(routers, peers).available

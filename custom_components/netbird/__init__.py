@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -36,7 +37,7 @@ from .deployment import (
     NetBirdResolutionError,
     async_resolve_deployment,
 )
-from .lifecycle import async_setup_peer_lifecycle
+from .lifecycle import NetBirdPeerLifecycle
 from .models import NetBirdAccount
 from .topology import NetBirdTopologyCoordinator
 from .topology_lifecycle import async_setup_topology_lifecycle
@@ -57,6 +58,8 @@ class NetBirdRuntimeData:
     deployment_type: str
     dashboard_url: str | None
     custom_ca: bool
+    settings_captured_at: datetime
+    peer_lifecycle: NetBirdPeerLifecycle
 
     @property
     def account_id(self) -> str:
@@ -129,6 +132,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
     )
     try:
         account = await client.async_get_account()
+        settings_captured_at = datetime.now(UTC)
     except NetBirdAuthenticationError:
         raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -157,6 +161,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
     await coordinator.async_config_entry_first_refresh()
     topology_coordinator = NetBirdTopologyCoordinator(hass, entry, client)
     await topology_coordinator.async_refresh()
+    peer_lifecycle = NetBirdPeerLifecycle(
+        hass, entry, coordinator, topology_coordinator, account.id
+    )
     entry.runtime_data = NetBirdRuntimeData(
         client=client,
         coordinator=coordinator,
@@ -165,9 +172,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
         deployment_type=deployment.deployment_type,
         dashboard_url=deployment.dashboard_url,
         custom_ca=deployment.custom_ca,
+        settings_captured_at=settings_captured_at,
+        peer_lifecycle=peer_lifecycle,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    async_setup_peer_lifecycle(hass, entry)
+    peer_lifecycle.async_start()
     async_setup_topology_lifecycle(hass, entry)
     return True
 

@@ -152,7 +152,9 @@ async def test_dashboard_populated_sections_are_compact_and_operational(
 ) -> None:
     """Render concise mobile-safe summaries from real integration entities."""
     account_id = "dashboard-account"
-    network = NetBirdNetwork("network-1", "Home LAN")
+    network = NetBirdNetwork(
+        "network-1", "Home LAN", policy_ids=(), policies_present=True
+    )
     resource = NetBirdResource(
         "resource-1", "network-1", "Home subnet", "192.0.2.0/24", "subnet", True
     )
@@ -206,8 +208,11 @@ async def test_dashboard_populated_sections_are_compact_and_operational(
     assert "**Home LAN**" in rendered
     assert "Resources: **1/1** · Routers: **1/1**" in rendered
     assert "Connected routing peers: **1**" in rendered
+    assert "Applied policies **0**" in rendered
+    assert "⚠️ Enabled resources without network policies" in rendered
+    assert "API collection problem" not in rendered
     assert "**Home subnet** · Home LAN" in rendered
-    assert "`192.0.2.0/24` · subnet · 🟢 Routed" in rendered
+    assert "`192.0.2.0/24` · subnet · 🟢 Connected routing peer" in rendered
     assert "2026-09-27T18:16:05+00:00" not in rendered
 
     rendered_uk = "\n".join(
@@ -221,7 +226,9 @@ async def test_dashboard_populated_sections_are_compact_and_operational(
     assert "<strong>Demo peer</strong> · Термін входу минув" in rendered_uk
     assert "Ресурси: **1/1** · Маршрутизатори: **1/1**" in rendered_uk
     assert "Підключені піри маршрутизації: **1**" in rendered_uk
-    assert "`192.0.2.0/24` · subnet · 🟢 Маршрутизується" in rendered_uk
+    assert "Застосовані політики **0**" in rendered_uk
+    assert "⚠️ Активні ресурси без політик мережі" in rendered_uk
+    assert "`192.0.2.0/24` · subnet · 🟢 Підключений пір маршрутизації" in rendered_uk
 
     for path in (CARD_EN, CARD_UK):
         card = _dashboard(path)

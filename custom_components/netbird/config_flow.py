@@ -19,6 +19,7 @@ from .api import (
     NetBirdRateLimitError,
     NetBirdRedirectError,
     NetBirdResponseError,
+    NetBirdSchemaError,
     NetBirdTlsError,
     NetBirdUpdateError,
 )
@@ -48,6 +49,7 @@ from .deployment import (
     build_ssl_context,
 )
 from .models import NetBirdSnapshot
+from .topology import consistent_section
 from .transport import async_netbird_session
 
 _LOGGER = logging.getLogger(__name__)
@@ -368,9 +370,27 @@ class NetBirdConfigFlow(ConfigFlow, domain=DOMAIN):
 async def _async_validate_topology_contract(client: NetBirdApiClient) -> None:
     """Require every currently consumed topology endpoint and schema."""
     networks = await client.async_get_networks()
-    await async_fetch_sections(
-        networks, client.async_get_network_resources, client.async_get_network_routers
-    )
+    by_id = {network.id: network for network in networks}
+
+    async def resources(network_id: str) -> None:
+        network = by_id[network_id]
+        items = await client.async_get_network_resources(network_id)
+        if (
+            consistent_section(items, network.resource_ids, network.resource_ids_valid)
+            is None
+        ):
+            raise NetBirdSchemaError("Inconsistent network resources")
+
+    async def routers(network_id: str) -> None:
+        network = by_id[network_id]
+        items = await client.async_get_network_routers(network_id)
+        if (
+            consistent_section(items, network.router_ids, network.router_ids_valid)
+            is None
+        ):
+            raise NetBirdSchemaError("Inconsistent network routers")
+
+    await async_fetch_sections(networks, resources, routers)
 
 
 def _self_hosted_entry_data(

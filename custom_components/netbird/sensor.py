@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import override
 
@@ -26,7 +27,6 @@ from .coordinator import NetBirdPeerCoordinator
 from .dashboard_urls import build_dashboard_url
 from .entity import NetBirdPeerEntity
 from .models import NetBirdPeer, NetBirdResource, confirmed_connections
-from .routing import count_connected_routing_peers
 from .topology import NetBirdTopologyCoordinator
 from .topology_entity import NetBirdNetworkEntity, NetBirdResourceEntity
 
@@ -100,7 +100,23 @@ ACCOUNT_DESCRIPTIONS = (
     SensorEntityDescription(
         key="connected_peer_count", translation_key="connected_peer_count"
     ),
+    *(
+        SensorEntityDescription(
+            key=key, translation_key=key, entity_category=EntityCategory.DIAGNOSTIC
+        )
+        for key in (
+            "expired_login_count",
+            "pending_approval_count",
+            "firewall_disabled_count",
+        )
+    ),
 )
+
+ACCOUNT_SECURITY_GETTERS: dict[str, Callable[[NetBirdPeer], bool | None]] = {
+    "expired_login_count": lambda peer: peer.login_expired,
+    "pending_approval_count": lambda peer: peer.approval_required,
+    "firewall_disabled_count": lambda peer: peer.local_flags.disable_firewall,
+}
 
 ACCOUNT_TOPOLOGY_DESCRIPTIONS = (
     SensorEntityDescription(key="network_count", translation_key="network_count"),
@@ -126,6 +142,11 @@ NETWORK_DESCRIPTIONS = (
     SensorEntityDescription(
         key="connected_routing_peers", translation_key="connected_routing_peers"
     ),
+    SensorEntityDescription(
+        key="applied_policy_count",
+        translation_key="applied_policy_count",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
 )
 
 RESOURCE_SENSOR_DESCRIPTIONS = (
@@ -149,6 +170,8 @@ async def async_setup_entry(
         NetBirdAccountTopologySensor(entry, description)
         for description in ACCOUNT_TOPOLOGY_DESCRIPTIONS
     )
+    if entry.runtime_data.account.settings is not None:
+        async_add_entities([NetBirdSetupSettingsSensor(entry)])
 
     @callback
     def add_new_peer_entities() -> None:
@@ -292,9 +315,48 @@ class NetBirdAccountSensor(CoordinatorEntity[NetBirdPeerCoordinator], SensorEnti
     @override
     def native_value(self) -> int | None:
         """Return zero for an empty authoritative snapshot."""
-        if self.entity_description.key == "peer_count":
-            return len(self.coordinator.data)
-        return confirmed_connections(self.coordinator.data)
+        key = self.entity_description.key
+        peers = self.coordinator.data
+        if key == "peer_count":
+            return len(peers)
+        if key == "connected_peer_count":
+            return confirmed_connections(peers)
+        if self.coordinator.visibility_incomplete:
+            return None
+        getter = ACCOUNT_SECURITY_GETTERS[key]
+        count = 0
+        for peer in peers:
+            value = getter(peer)
+            if value is None:
+                return None
+            count += value
+        return count
+
+
+class NetBirdSetupSettingsSensor(SensorEntity):
+    """Allowlisted account settings captured at entry setup or reload."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_registry_enabled_default = False
+    _attr_translation_key = "setup_settings_snapshot"
+
+    def __init__(self, entry: NetBirdConfigEntry) -> None:
+        runtime = entry.runtime_data
+        settings = runtime.account.settings
+        assert settings is not None
+        self._attr_unique_id = f"{runtime.account_id}:setup_settings_snapshot"
+        self._attr_native_value = runtime.settings_captured_at
+        self._attr_extra_state_attributes = {
+            key: value for key, value in asdict(settings).items() if value is not None
+        }
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, runtime.account_id)},
+            manufacturer="NetBird",
+            name="NetBird account",
+        )
 
 
 class NetBirdAccountTopologySensor(
@@ -405,28 +467,36 @@ class NetBirdNetworkSensor(NetBirdNetworkEntity, SensorEntity):
         key = self.entity_description.key
         if "resource" in key:
             return item is not None and item.resources is not None
+        if key == "applied_policy_count":
+            return True
         if item is None or item.routers is None:
             return False
         if key != "connected_routing_peers":
             return True
         return (
             self._peer_coordinator.last_update_success
+            and not (
+                self._peer_coordinator.visibility_incomplete
+                and any(r.enabled and r.peer_group_ids for r in item.routers)
+            )
             and self._connected_routing_peer_count() is not None
         )
 
     def _connected_routing_peer_count(self) -> int | None:
         """Return an authoritative connected routing peer count."""
-        item = self.network_topology
-        if item is None:
-            return None
-        return count_connected_routing_peers(item.routers, self._peer_coordinator.data)
+        return self.coordinator.network_routing_health(
+            self._network_id, self._peer_coordinator.data
+        ).connected_count
 
     @property
     @override
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         item = self.network_topology
         assert item is not None
         key = self.entity_description.key
+        if key == "applied_policy_count":
+            ids = item.network.policy_ids
+            return len(set(ids)) if ids is not None else None
         if "resource" in key:
             values = item.resources or ()
             return (

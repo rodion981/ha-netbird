@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import pytest
+from homeassistant.components.recorder.history import get_significant_states
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.recorder import async_initialize_recorder
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import (  # type: ignore[import-untyped]
     MockConfigEntry,
+)
+from pytest_homeassistant_custom_component.components.recorder.common import (  # type: ignore[import-untyped]
+    async_recorder_block_till_done,
 )
 
 from custom_components.netbird.api import NetBirdTransportError
@@ -34,6 +43,85 @@ SECRET_VALUES = (
     "header-secret-sentinel",
     "raw-response-sentinel",
 )
+
+
+async def test_new_security_states_and_recorder_are_allowlisted(
+    hass: HomeAssistant, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Record enabled security signals without copying unknown provider fields."""
+    async_initialize_recorder(hass)
+    assert await async_setup_component(
+        hass,
+        "recorder",
+        {
+            "recorder": {
+                "db_url": f"sqlite:///{tmp_path / 'netbird.db'}",
+                "commit_interval": 0,
+            }
+        },
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_ACCOUNT_ID: ACCOUNT, CONF_API_TOKEN: SECRET_VALUES[0]},
+        unique_id=ACCOUNT,
+        version=3,
+    )
+    entry.add_to_hass(hass)
+    canary = "new-security-field-privacy-canary"
+    with patch(
+        "custom_components.netbird.api.NetBirdApiClient._async_get_json",
+        side_effect=lambda path: {
+            "/api/accounts": [
+                {
+                    "id": ACCOUNT,
+                    "settings": {
+                        "peer_login_expiration_enabled": True,
+                        "auto_update_version": canary,
+                        "unknown": {"secret": canary},
+                    },
+                }
+            ],
+            "/api/peers": [
+                {
+                    "id": "peer",
+                    "version": "0.85.2",
+                    "login_expired": True,
+                    "approval_required": True,
+                    "disapproval_reason": canary,
+                    "local_flags": {"disable_firewall": True, "unknown": canary},
+                }
+            ],
+            "/api/networks": [],
+        }[path],
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        registry = er.async_get(hass)
+        snapshot_id = registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{ACCOUNT}:setup_settings_snapshot"
+        )
+        count_id = registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{ACCOUNT}:firewall_disabled_count"
+        )
+        assert snapshot_id is not None
+        assert count_id is not None
+        registry.async_update_entity(snapshot_id, disabled_by=None)
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        await async_recorder_block_till_done(hass)
+        history = await hass.async_add_executor_job(
+            get_significant_states,
+            hass,
+            datetime.now(UTC) - timedelta(minutes=5),
+            None,
+            [snapshot_id, count_id],
+        )
+        assert history[snapshot_id]
+        assert history[count_id]
+        diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+        for value in (history, hass.states.get(snapshot_id), diagnostics, caplog.text):
+            assert canary not in repr(value)
+            assert SECRET_VALUES[0] not in repr(value)
 
 
 async def test_diagnostics_allowlist_and_failure_privacy(hass: HomeAssistant) -> None:
@@ -78,8 +166,13 @@ async def test_diagnostics_allowlist_and_failure_privacy(hass: HomeAssistant) ->
 
         requests_before = client.async_get_peers.await_count
         success = await async_get_config_entry_diagnostics(hass, entry)
+        manifest_path = (
+            Path(__file__).parents[1] / "custom_components" / DOMAIN / "manifest.json"
+        )
+        manifest_bytes = await hass.async_add_executor_job(manifest_path.read_bytes)
+        manifest = json.loads(manifest_bytes)
         assert success == {
-            "integration_version": "1.0.6",
+            "integration_version": manifest["version"],
             "deployment_class": "cloud",
             "custom_ca": False,
             "coordinator": {

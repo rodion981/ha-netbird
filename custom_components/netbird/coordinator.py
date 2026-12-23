@@ -60,6 +60,7 @@ class NetBirdPeerCoordinator(DataUpdateCoordinator[tuple[NetBirdPeer, ...]]):
             always_update=False,
         )
         self._client = client
+        self.visibility_incomplete = False
         self._indexed_peers: tuple[NetBirdPeer, ...] | None = None
         self._peers_by_id: dict[str, NetBirdPeer] = {}
         self.last_successful_refresh: datetime | None = None

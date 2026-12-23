@@ -1,5 +1,9 @@
 # Contributing
 
+See the [approved development roadmap](docs/superpowers/specs/2026-09-23-development-roadmap.md)
+and [capability matrix](docs/superpowers/specs/2026-09-23-development-roadmap.md#capability-matrix)
+for planned work. The roadmap links to the implementation plan for the next milestone.
+
 ## Development baseline
 
 Use Python 3.14.2 or newer and the Home Assistant version pinned in
@@ -39,4 +43,7 @@ authentication data.
 The project uses Semantic Versioning. Starting with `1.0.0`, backward-incompatible
 changes require a new major version. The version in
 `custom_components/netbird/manifest.json` is the integration release version.
+Use the SemVer form in the manifest, tag and release documentation (for example,
+`1.1.0-rc.1`) and its PEP 440 equivalent in `pyproject.toml` and `uv.lock`
+(`1.1.0rc1`).
 Releases and tags are created only after the matching quality gate passes.

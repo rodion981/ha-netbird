@@ -38,7 +38,7 @@ views:
               ### {{ device_attr(device, 'name_by_user') or config_entry_attr(config_entry_id(seed), 'title') or device_attr(device, 'name') }}
 
               {% endif %}
-              {% set overview = namespace(peers=none, connected=none, networks=none, resources=none, enabled_resources=none, routers=none, enabled_routers=none) %}
+              {% set overview = namespace(peers=none, connected=none, networks=none, resources=none, enabled_resources=none, routers=none, enabled_routers=none, collection=none) %}
               {% for entity_id in device_entities(device) if device %}
                 {% set key = state_attr(entity_id, 'netbird_key') %}
                 {% if key == 'peer_count' %}{% set overview.peers = entity_id %}{% endif %}
@@ -48,6 +48,7 @@ views:
                 {% if key == 'enabled_resource_count' %}{% set overview.enabled_resources = entity_id %}{% endif %}
                 {% if key == 'router_count' %}{% set overview.routers = entity_id %}{% endif %}
                 {% if key == 'enabled_router_count' %}{% set overview.enabled_routers = entity_id %}{% endif %}
+                {% if key == 'collection_problem' %}{% set overview.collection = entity_id %}{% endif %}
               {% endfor %}
               {% set active = states(overview.connected) if overview.connected else 'unknown' %}
               {% set total = states(overview.peers) if overview.peers else 'unknown' %}
@@ -70,6 +71,9 @@ views:
 
               <ha-icon icon="mdi:router-network"></ha-icon> Маршрутизатори: **{{ value(overview.enabled_routers) }} / {{ value(overview.routers) }} увімкнено**
 
+              {% if overview.collection and is_state(overview.collection, 'on') %}
+              ⚠️ Проблема збору даних API
+              {% endif %}
               {% endfor %}
 
           - type: heading
@@ -94,16 +98,22 @@ views:
               {% set network_rows = namespace(items=[]) %}
               {% for seed in network_seeds.items %}
                 {% set device = device_id(seed) %}
-                {% set row = namespace(resources=none, enabled_resources=none, routers=none, enabled_routers=none, connected=seed) %}
+                {% set row = namespace(resources=none, enabled_resources=none, routers=none, enabled_routers=none, connected=seed, policies=none, policy_warning=none, redundancy=none) %}
                 {% for entity_id in device_entities(device) %}
                   {% set key = state_attr(entity_id, 'netbird_key') %}
                   {% if key == 'resource_count' %}{% set row.resources = entity_id %}{% endif %}
                   {% if key == 'enabled_resource_count' %}{% set row.enabled_resources = entity_id %}{% endif %}
                   {% if key == 'router_count' %}{% set row.routers = entity_id %}{% endif %}
                   {% if key == 'enabled_router_count' %}{% set row.enabled_routers = entity_id %}{% endif %}
+                  {% if key == 'applied_policy_count' %}{% set row.policies = entity_id %}{% endif %}
+                  {% if key == 'enabled_resources_without_policies' %}{% set row.policy_warning = entity_id %}{% endif %}
+                  {% if key == 'routing_redundancy_lost' %}{% set row.redundancy = entity_id %}{% endif %}
                 {% endfor %}
                 {% set network_name = (device_attr(device, 'name_by_user') or device_attr(device, 'name')) | default('Мережа без назви', true) %}
                 {% set details = 'Ресурси: **' ~ value(row.enabled_resources) ~ '/' ~ value(row.resources) ~ '** · Маршрутизатори: **' ~ value(row.enabled_routers) ~ '/' ~ value(row.routers) ~ '**  \nПідключені піри маршрутизації: **' ~ value(row.connected) ~ '**' %}
+                {% if row.policies %}{% set details = details ~ ' · Застосовані політики **' ~ value(row.policies) ~ '**' %}{% endif %}
+                {% if row.policy_warning and is_state(row.policy_warning, 'on') %}{% set details = details ~ '  \n⚠️ Активні ресурси без політик мережі' %}{% endif %}
+                {% if row.redundancy and is_state(row.redundancy, 'on') %}{% set details = details ~ '  \n⚠️ Втрачено резервування пірів маршрутизації' %}{% endif %}
                 {% set network_rows.items = network_rows.items + ['**' ~ network_name ~ '**  \n' ~ details] %}
               {% endfor %}
               {% if network_rows.items | count == 0 %}
@@ -131,7 +141,7 @@ views:
                 {%- elif states(enabled) == 'unavailable' -%}⚫ Недоступно
                 {%- elif states(enabled) != 'on' -%}❔ Невідомо
                 {%- elif not routing -%}❔ Стан маршрутизації невідомий
-                {%- elif states(routing) == 'on' -%}🟢 Маршрутизується
+                {%- elif states(routing) == 'on' -%}🟢 Підключений пір маршрутизації
                 {%- elif states(routing) == 'off' -%}🔴 Немає підключеного маршрутизатора
                 {%- elif states(routing) == 'unavailable' -%}⚫ Маршрутизація недоступна
                 {%- else -%}❔ Стан маршрутизації невідомий
