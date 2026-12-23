@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.2.0-rc.1] - 2026-12-23
+
+Advanced Monitoring for Home Assistant 2026.9.3 or later. This candidate retains the fixes from 1.1.0-rc.2.
+
+### Added
+
+- Per-account options for visible maps of up to five selected peers, six-hour account settings refresh, estimated SSO login and inactivity deadlines, and client version comparison with an explicitly pinned NetBird account policy.
+- Read-only Management update entity for self-hosted deployments. NetBird can make outgoing version lookups when this option is enabled.
+- Optional polling starts disabled. Pollers use the existing HTTPS client and keep permission, rate-limit and other failures separate from core monitoring.
+
 ## [1.1.0-rc.2] - 2026-12-23
 
 ### Fixed
@@ -177,6 +187,7 @@ Peer Security & Network Health. This release candidate requires Home Assistant 2
 - Requests use Home Assistant's shared async HTTP session and a 10-second timeout.
 - Logs and diagnostics exclude tokens, raw API responses, private addresses, and peer identities.
 
+[1.2.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.2.0-rc.1
 [1.1.0-rc.2]: https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.2
 [1.1.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.1
 [1.0.6]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6

@@ -1,8 +1,8 @@
 # NetBird integration quality evidence
 
-<!-- netbird-doc-contract: {"release":"1.1.0-rc.2","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.2.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 
-This checklist covers `1.1.0-rc.2` on NetBird Cloud and self-hosted deployments. Results explicitly tied to older releases are historical. It is **not** a Home Assistant Core quality-tier award. The protected self-hosted lifecycle check passed, with the non-empty self-hosted peer case explicitly retained as a release-evidence limitation below. Recheck the [current Home Assistant rules](https://developers.home-assistant.io/docs/core/integration-quality-scale/rules/) before claiming a tier. Evidence below points to repository code, tests, and named hosted runs, not to a production installation.
+This checklist covers `1.2.0-rc.1` on NetBird Cloud and self-hosted deployments. Results explicitly tied to older releases are historical. It is **not** a Home Assistant Core quality-tier award. The protected self-hosted lifecycle check passed for an older release, with the non-empty self-hosted peer case explicitly retained as a release-evidence limitation below. Recheck the [current Home Assistant rules](https://developers.home-assistant.io/docs/core/integration-quality-scale/rules/) before claiming a tier. Evidence below points to repository code, tests, and named hosted runs, not to a production installation.
 
 ## Reproducible gate
 
@@ -38,6 +38,8 @@ Evidence classes remain separate:
 - Frontend and installation evidence must be recorded separately from automated test results when performed.
 
 ## Implemented rule evidence
+
+Advanced Monitoring in `1.2.0-rc.1` adds opt-in `GET /api/peers/{id}/accessible-peers` and `GET /api/instance/version` using the existing HTTPS client. Each selected map adds one request per 15 minutes, up to five maps and two concurrent map requests per entry. The existing `GET /api/accounts` is shared by account settings, SSO deadline estimates and pinned client comparison at one request per six hours. Setup reuses the existing account response. Self-hosted Management version monitoring adds one request per 12 hours. Maps and version each run an initial background check. The defaults preserve the core budget. See [monitoring runtime tests](../tests/test_monitoring.py) and [options tests](../tests/test_options.py). The optional endpoint shapes were checked against NetBird `v0.85.2` source and exercised with mocked data. Live availability and access can vary by deployment and credentials.
 
 Peer Security & Network Health in `1.1.0-rc.2` uses only the five existing
 GET endpoints. The request budget regression exercises setup, reload and an aligned

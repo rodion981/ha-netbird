@@ -16,7 +16,7 @@ class NetBirdAccount:
 
 @dataclass(frozen=True, slots=True)
 class NetBirdAccountSettings:
-    """Allowlisted settings from the existing account request at setup."""
+    """Allowlisted settings from the account response."""
 
     peer_login_expiration_enabled: bool | None = None
     peer_login_expiration: int | None = None
@@ -25,6 +25,14 @@ class NetBirdAccountSettings:
     auto_update_version: str | None = None
     auto_update_always: bool | None = None
     pq_mlkem_mode: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class NetBirdManagementVersion:
+    """Management versions reported by a self-hosted deployment."""
+
+    installed: str | None
+    latest: str | None
 
 
 @dataclass(frozen=True, slots=True)

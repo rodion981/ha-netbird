@@ -97,6 +97,23 @@
       "description": "Home Assistant kept a stale NetBird peer because its device has registry associations not owned by this integration entry. Review the device and its entities, remove foreign associations only if they are no longer needed, and allow the next successful NetBird refresh to retry cleanup."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Choose optional monitoring for this account. Selecting peers checks their visible maps every 15 minutes. Deadline and client comparison sensors share the six-hour account settings refresh.",
+        "data": {
+          "settings_refresh": "Show refreshed account settings",
+          "sso_deadlines": "Estimate SSO deadlines",
+          "client_comparison": "Compare clients with the account's pinned version",
+          "management_version": "Monitor the self-hosted Management version",
+          "peer_ids": "Peers for visible map monitoring (up to five)"
+        }
+      }
+    },
+    "error": {
+      "invalid_peers": "Select at most five distinct peers from the list."
+    }
+  },
   "entity": {
     "binary_sensor": {
       "disable_dns": {"name": "Client DNS management disabled"},
@@ -137,7 +154,15 @@
       "enabled_router_count": {"name": "Enabled routers"},
       "connected_routing_peers": {"name": "Connected routing peers"},
       "resource_address": {"name": "Address"},
-      "resource_type": {"name": "Type"}
+      "resource_type": {"name": "Type"},
+      "refreshed_account_settings": {"name": "Refreshed account settings"},
+      "estimated_sso_login_deadline": {"name": "Estimated SSO login deadline"},
+      "estimated_sso_inactivity_deadline": {"name": "Estimated SSO inactivity deadline"},
+      "pinned_client_version_mismatch_count": {"name": "Peers differing from the pinned client version"},
+      "visible_peer_map_count": {"name": "Visible peer map count"}
+    },
+    "update": {
+      "management_version": {"name": "Management version"}
     }
   }
 }

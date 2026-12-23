@@ -28,6 +28,8 @@ EXPECTED_ENDPOINTS = (
     "/api/networks",
     "/api/networks/{id}/resources",
     "/api/networks/{id}/routers",
+    "/api/peers/{id}/accessible-peers",
+    "/api/instance/version",
 )
 LIVE_CONTRACT_RUN_URL = (
     "https://github.com/rodion981/ha-netbird/actions/runs/36159603786/job/108170984157"
@@ -198,7 +200,15 @@ def test_icons_cover_entities_without_device_class() -> None:
             "enabled_resources_without_policies",
             "routing_redundancy_lost",
         },
-        "sensor": {"last_seen", "last_login", "setup_settings_snapshot"},
+        "sensor": {
+            "last_seen",
+            "last_login",
+            "setup_settings_snapshot",
+            "estimated_sso_login_deadline",
+            "estimated_sso_inactivity_deadline",
+            "refreshed_account_settings",
+        },
+        "update": set(),
     }.items():
         assert set(icons[platform]) == set(entities[platform]) - native
         assert all(

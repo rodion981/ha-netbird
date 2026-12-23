@@ -39,6 +39,7 @@ from .deployment import (
 )
 from .lifecycle import NetBirdPeerLifecycle
 from .models import NetBirdAccount
+from .monitoring import NetBirdMonitoring
 from .topology import NetBirdTopologyCoordinator
 from .topology_lifecycle import async_setup_topology_lifecycle
 from .transport import async_get_netbird_session
@@ -60,6 +61,7 @@ class NetBirdRuntimeData:
     custom_ca: bool
     settings_captured_at: datetime
     peer_lifecycle: NetBirdPeerLifecycle
+    monitoring: NetBirdMonitoring
 
     @property
     def account_id(self) -> str:
@@ -164,6 +166,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
     peer_lifecycle = NetBirdPeerLifecycle(
         hass, entry, coordinator, topology_coordinator, account.id
     )
+    monitoring = NetBirdMonitoring(
+        hass, entry, client, coordinator, account, settings_captured_at
+    )
     entry.runtime_data = NetBirdRuntimeData(
         client=client,
         coordinator=coordinator,
@@ -174,13 +179,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
         custom_ca=deployment.custom_ca,
         settings_captured_at=settings_captured_at,
         peer_lifecycle=peer_lifecycle,
+        monitoring=monitoring,
     )
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, _platforms(monitoring))
     peer_lifecycle.async_start()
     async_setup_topology_lifecycle(hass, entry)
+    monitoring.async_start(hass, entry)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> bool:
     """Unload platforms and their coordinator listeners."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    monitoring = entry.runtime_data.monitoring
+    if not await hass.config_entries.async_unload_platforms(
+        entry, _platforms(monitoring)
+    ):
+        return False
+    await monitoring.async_shutdown()
+    return True
+
+
+def _platforms(monitoring: NetBirdMonitoring) -> tuple[Platform, ...]:
+    return (*PLATFORMS, Platform.UPDATE) if monitoring.management else PLATFORMS

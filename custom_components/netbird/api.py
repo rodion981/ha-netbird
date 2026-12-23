@@ -25,6 +25,7 @@ from .deployment import NetBirdBlockedAddressError
 from .models import (
     NetBirdAccount,
     NetBirdAccountSettings,
+    NetBirdManagementVersion,
     NetBirdNetwork,
     NetBirdPeer,
     NetBirdPeerLocalFlags,
@@ -36,6 +37,7 @@ from .models import (
 _ACCOUNTS_PATH: Final = "/api/accounts"
 _PEERS_PATH: Final = "/api/peers"
 _NETWORKS_PATH: Final = "/api/networks"
+_INSTANCE_VERSION_PATH: Final = "/api/instance/version"
 _MAX_RESPONSE_BYTES: Final = 32 * 1024 * 1024
 _MAX_RETRY_SECONDS: Final = 24 * 60 * 60
 _TIMEOUT: Final = ClientTimeout(total=API_TIMEOUT_SECONDS)
@@ -165,6 +167,28 @@ class NetBirdApiClient:
         return NetBirdAccount(
             id=_required_identifier(account, "account"),
             settings=_parse_account_settings(account.get("settings")),
+        )
+
+    async def async_get_visible_peer_count(self, peer_id: str) -> int | None:
+        """Count unique visible peers without keeping private map details."""
+        peer_id = _validated_path_id(peer_id, "peer")
+        path = f"{_PEERS_PATH}/{peer_id}/accessible-peers"
+        payload = await self._async_get_json(path)
+        peers = _require_list(payload, "accessible peers")
+        visible_ids = {
+            _required_identifier(_require_mapping(peer, "accessible peer"), "peer")
+            for peer in peers
+        }
+        # Restricted callers can also receive an empty map.
+        return len(visible_ids) or None
+
+    async def async_get_management_version(self) -> NetBirdManagementVersion:
+        """Return only the installed and available Management versions."""
+        payload = await self._async_get_json(_INSTANCE_VERSION_PATH)
+        info = _require_mapping(payload, "instance version")
+        return NetBirdManagementVersion(
+            installed=reported_version(info.get("management_current_version")),
+            latest=reported_version(info.get("management_available_version")),
         )
 
     async def async_get_peers(self) -> tuple[NetBirdPeer, ...]:
@@ -466,16 +490,56 @@ def _parse_account_settings(value: Any) -> NetBirdAccountSettings | None:
         ),
         auto_update_version=(
             update_version
-            if isinstance(update_version, str)
-            and re.fullmatch(
-                r"disabled|latest|v?[0-9]{1,6}(?:\.[0-9]{1,6}){2}", update_version
-            )
-            else None
+            if update_version in ("disabled", "latest")
+            else reported_version(update_version)
         ),
         auto_update_always=_reported_bool(value.get("auto_update_always")),
         pq_mlkem_mode=pq_mode if pq_mode in ("off", "permissive", "strict") else None,
     )
     return settings if settings != NetBirdAccountSettings() else None
+
+
+def reported_version(value: object) -> str | None:
+    """Accept a bounded SemVer, including NetBird's optional v prefix."""
+    if (
+        isinstance(value, str)
+        and len(value) <= 100
+        and _CLIENT_VERSION.fullmatch(value)
+    ):
+        return value
+    return None
+
+
+def comparable_version(value: object) -> str | None:
+    """Use SemVer precedence identity, ignoring build metadata and the v prefix."""
+    version = reported_version(value)
+    return version.removeprefix("v").partition("+")[0] if version else None
+
+
+def _version_precedence(
+    version: str,
+) -> tuple[tuple[int, ...], bool, tuple[tuple[bool, int, str], ...]]:
+    core, separator, prerelease = version.partition("-")
+    identifiers = (
+        tuple(
+            (not item.isdecimal(), len(item) if item.isdecimal() else 0, item)
+            for item in prerelease.split(".")
+        )
+        if separator
+        else ()
+    )
+    return tuple(map(int, core.split("."))), not separator, identifiers
+
+
+def version_is_newer(latest: str, installed: str) -> bool:
+    """Compare the precedence of two reported SemVer versions."""
+    latest_version = comparable_version(latest)
+    installed_version = comparable_version(installed)
+    return (
+        latest_version is not None
+        and installed_version is not None
+        and _version_precedence(latest_version) > _version_precedence(installed_version)
+    )
 
 
 def _parse_local_flags(value: Any, version: str | None) -> NetBirdPeerLocalFlags:

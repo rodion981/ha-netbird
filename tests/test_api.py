@@ -30,6 +30,7 @@ from custom_components.netbird.const import API_BASE_URL, API_TIMEOUT_SECONDS
 from custom_components.netbird.models import (
     NetBirdAccount,
     NetBirdAccountSettings,
+    NetBirdManagementVersion,
     NetBirdNetwork,
     NetBirdPeer,
     NetBirdPeerLocalFlags,
@@ -92,6 +93,37 @@ def make_client(
     """Return a client backed by a recording fake session."""
     session = FakeSession(*responses)
     return NetBirdApiClient(cast(ClientSession, session), TOKEN), session
+
+
+async def test_optional_api_reads_use_guarded_transport_and_allowlisted_fields() -> (
+    None
+):
+    client, session = make_client(
+        FakeResponse([{"id": "p2", "connected": False}, {"id": "p2"}]),
+        FakeResponse([]),
+        FakeResponse([{"name": "private"}]),
+        FakeResponse(
+            {
+                "management_current_version": "v0.85.2+build",
+                "management_available_version": "not a version",
+                "management_update_available": False,
+                "dashboard_available_version": "2.10.0",
+            }
+        ),
+    )
+    assert await client.async_get_visible_peer_count("p1") == 1
+    assert await client.async_get_visible_peer_count("p1") is None
+    with pytest.raises(NetBirdSchemaError, match="peer id"):
+        await client.async_get_visible_peer_count("../instance/version")
+    with pytest.raises(NetBirdSchemaError, match="peer id"):
+        await client.async_get_visible_peer_count("p1")
+    assert await client.async_get_management_version() == NetBirdManagementVersion(
+        installed="v0.85.2+build", latest=None
+    )
+    assert [url for url, _ in session.requests] == [
+        f"{API_BASE_URL}/api/peers/p1/accessible-peers",
+    ] * 3 + [f"{API_BASE_URL}/api/instance/version"]
+    assert all(not kwargs["allow_redirects"] for _, kwargs in session.requests)
 
 
 async def test_snapshot_success_and_request_contract(

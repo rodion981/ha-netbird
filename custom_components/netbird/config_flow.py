@@ -49,6 +49,7 @@ from .deployment import (
     build_ssl_context,
 )
 from .models import NetBirdSnapshot
+from .options import NetBirdOptionsFlow
 from .topology import consistent_section
 from .transport import async_netbird_session
 
@@ -84,6 +85,12 @@ class NetBirdConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle NetBird Cloud and self-hosted configuration."""
 
     VERSION = 3
+
+    @staticmethod
+    @override
+    def async_get_options_flow(config_entry: ConfigEntry) -> NetBirdOptionsFlow:
+        """Return the per-entry monitoring options flow."""
+        return NetBirdOptionsFlow()
 
     async def _async_validate_connection(
         self,

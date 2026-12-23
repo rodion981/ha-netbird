@@ -27,6 +27,14 @@ from .coordinator import NetBirdPeerCoordinator
 from .dashboard_urls import build_dashboard_url
 from .entity import NetBirdPeerEntity
 from .models import NetBirdPeer, NetBirdResource, confirmed_connections
+from .monitoring_sensor import (
+    INACTIVITY_DEADLINE,
+    LOGIN_DEADLINE,
+    VISIBLE_MAP_COUNT,
+    NetBirdDeadlineSensor,
+    NetBirdSettingsSensor,
+    NetBirdVisiblePeerMapSensor,
+)
 from .topology import NetBirdTopologyCoordinator
 from .topology_entity import NetBirdNetworkEntity, NetBirdResourceEntity
 
@@ -172,6 +180,15 @@ async def async_setup_entry(
     )
     if entry.runtime_data.account.settings is not None:
         async_add_entities([NetBirdSetupSettingsSensor(entry)])
+    monitoring = entry.runtime_data.monitoring
+    settings = monitoring.settings
+    if settings is not None:
+        if monitoring.options.settings_refresh:
+            async_add_entities([NetBirdSettingsSensor(entry, settings)])
+        if monitoring.options.client_comparison:
+            async_add_entities(
+                [NetBirdSettingsSensor(entry, settings, compare_versions=True)]
+            )
 
     @callback
     def add_new_peer_entities() -> None:
@@ -190,7 +207,7 @@ async def async_setup_entry(
             is not None
         )
 
-        entities: list[NetBirdPeerSensor] = []
+        entities: list[SensorEntity] = []
         for peer in coordinator.data:
             for description in PEER_DESCRIPTIONS:
                 identity = (peer.id, description.key)
@@ -201,6 +218,23 @@ async def async_setup_entry(
                     continue
                 known_entities.add(identity)
                 entities.append(NetBirdPeerSensor(entry, peer, description))
+            if (
+                monitoring.options.sso_deadlines
+                and settings is not None
+                and (peer.user_id or "").strip()
+            ):
+                for key in (LOGIN_DEADLINE, INACTIVITY_DEADLINE):
+                    if (peer.id, key) not in known_entities:
+                        known_entities.add((peer.id, key))
+                        entities.append(
+                            NetBirdDeadlineSensor(entry, peer, key, settings)
+                        )
+            if (peer_map := monitoring.maps.get(peer.id)) is not None and (
+                peer.id,
+                VISIBLE_MAP_COUNT,
+            ) not in known_entities:
+                known_entities.add((peer.id, VISIBLE_MAP_COUNT))
+                entities.append(NetBirdVisiblePeerMapSensor(entry, peer, peer_map))
         if entities:
             async_add_entities(entities)
 

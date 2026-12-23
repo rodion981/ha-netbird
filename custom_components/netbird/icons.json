@@ -30,7 +30,12 @@
       "connected_routing_peers": {"default": "mdi:routes"},
       "applied_policy_count": {"default": "mdi:shield-check-outline"},
       "resource_address": {"default": "mdi:ip-network"},
-      "resource_type": {"default": "mdi:shape"}
+      "resource_type": {"default": "mdi:shape"},
+      "visible_peer_map_count": {"default": "mdi:lan-connect"},
+      "pinned_client_version_mismatch_count": {"default": "mdi:package-variant-closed"}
+    },
+    "update": {
+      "management_version": {"default": "mdi:update"}
     }
   }
 }

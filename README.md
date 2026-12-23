@@ -1,10 +1,10 @@
 <!-- ha-marketplace:exclude-start -->
-<!-- netbird-doc-contract: {"release":"1.1.0-rc.2","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.2.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 # NetBird HA Monitor
 
 <img align="right" src="custom_components/netbird/brand/icon.png" width="56" alt="NetBird">
 
-[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.1.0-rc.2 pre-release](https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.2) · [MIT](LICENSE)
+[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.2.0-rc.1 notes](docs/releases/v1.2.0-rc.1.md) · [MIT](LICENSE)
 <!-- ha-marketplace:exclude-end -->
 
 **English** · [Українською](https://github.com/rodion981/ha-netbird/blob/main/README.uk.md)
@@ -84,6 +84,20 @@ These features are included in `v1.1.0-rc.2`. The stable release is [v1.0.6](htt
 
 The request budget is one peer request per 60 seconds and `1 + 2N` topology requests per five minutes. Settings are captured during the existing account request at setup. See the [release notes](docs/releases/v1.1.0-rc.2.md).
 
+## Advanced Monitoring
+
+In `v1.2.0-rc.1`, open your NetBird entry's **Configure** dialog under **Settings → Devices & services**. Each account starts with all optional monitoring disabled. Saving changes reloads that entry. Initial setup still uses the same credentials and checks.
+
+| Option | Entity and meaning |
+| --- | --- |
+| Peers for visible map monitoring | One **Visible peer map count** per selected peer, up to five. The map can include offline peers. An empty map is ambiguous and appears as unknown. The existing **Accessible peers** sensor still shows the field reported by the bulk peer list. |
+| Show refreshed account settings | **Refreshed account settings** shows when the allowlisted policy was captured. The setup snapshot remains a separate entity. |
+| Estimate SSO deadlines | **Estimated SSO login deadline** uses the last login. **Estimated SSO inactivity deadline** uses last seen for a disconnected peer. They require SSO registration, both policy flags, a positive duration and a reported timestamp. Estimates can change as peer or account settings change. |
+| Compare clients with the account's pinned version | **Peers differing from the pinned client version** counts versions both ahead of and behind the account's explicit SemVer pin. The `v` prefix and build metadata are ignored. `latest`, `disabled`, missing versions, and known incomplete peer visibility yield unknown. |
+| Monitor the self-hosted Management version | **Management version** is a read-only update entity. When the server omits the latest version, update status is unknown. The server can contact NetBird package infrastructure and GitHub on a cache miss. |
+
+Each selected map adds one GET per 15 minutes with at most two requests running concurrently per entry. Settings, both SSO estimates and the fleet comparison share one account GET per six hours and reuse the account response from setup. Self-hosted version monitoring adds one GET per 12 hours. Maps and Management version run an initial background check after setup or reload. An optional request failure does not affect core peer or topology monitoring. Expired or failed settings snapshots are withheld from dependent entities.
+
 ## Single card or full dashboard
 
 **For an existing dashboard**, copy the [English card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.yaml) or [Ukrainian card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.uk.yaml). Edit the dashboard, choose **Add card → Manual**, paste the entire YAML into the card editor and save. No manual `entity_id` settings are needed.
@@ -123,20 +137,22 @@ To remove an account, delete its entry in **Settings → Devices & services**. R
 
 ## Upgrade or uninstall
 
-Back up Home Assistant before upgrading. To try this release candidate, select `v1.1.0-rc.2` explicitly in HACS once it is available. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
+Back up Home Assistant before upgrading. To try this release candidate, select [`v1.2.0-rc.1`](https://github.com/rodion981/ha-netbird/releases/tag/v1.2.0-rc.1) explicitly in HACS once it is available. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
 
 After removing all accounts, uninstall the project from Marketplace or HACS. For manual installations, remove only `custom_components/netbird` and restart.
 
 <!-- ha-marketplace:exclude-start -->
 ## API and development
 
-The integration reads five [Management API](https://docs.netbird.io/api/guides/quickstart) endpoints.
+The integration uses five core [Management API](https://docs.netbird.io/api/guides/quickstart) endpoints and two opt-in endpoints.
 
 - `GET /api/accounts`
 - `GET /api/peers`
 - `GET /api/networks`
 - `GET /api/networks/{id}/resources`
 - `GET /api/networks/{id}/routers`
+- `GET /api/peers/{id}/accessible-peers` (selected peers only)
+- `GET /api/instance/version` (self-hosted Management monitoring only)
 
 Group membership comes from the peer list. Legacy Routes, MSP tenant selection, discovery, mTLS and traffic metrics are outside the scope of this integration.
 
