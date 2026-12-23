@@ -1,8 +1,8 @@
 # NetBird integration quality evidence
 
-<!-- netbird-doc-contract: {"release":"1.1.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.1.0-rc.2","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 
-This checklist covers `1.1.0-rc.1` on NetBird Cloud and self-hosted deployments. Results explicitly tied to older releases are historical. It is **not** a Home Assistant Core quality-tier award. The protected self-hosted lifecycle check passed, with the non-empty self-hosted peer case explicitly retained as a release-evidence limitation below. Recheck the [current Home Assistant rules](https://developers.home-assistant.io/docs/core/integration-quality-scale/rules/) before claiming a tier. Evidence below points to repository code, tests, and named hosted runs, not to a production installation.
+This checklist covers `1.1.0-rc.2` on NetBird Cloud and self-hosted deployments. Results explicitly tied to older releases are historical. It is **not** a Home Assistant Core quality-tier award. The protected self-hosted lifecycle check passed, with the non-empty self-hosted peer case explicitly retained as a release-evidence limitation below. Recheck the [current Home Assistant rules](https://developers.home-assistant.io/docs/core/integration-quality-scale/rules/) before claiming a tier. Evidence below points to repository code, tests, and named hosted runs, not to a production installation.
 
 ## Reproducible gate
 
@@ -39,7 +39,7 @@ Evidence classes remain separate:
 
 ## Implemented rule evidence
 
-Peer Security & Network Health in `1.1.0-rc.1` uses only the five existing
+Peer Security & Network Health in `1.1.0-rc.2` uses only the five existing
 GET endpoints. The request budget regression exercises setup, reload and an aligned
 five-minute window with 0, 1 and 5 networks. Peer health totals require complete
 reported values. The setup settings snapshot uses a validated allowlist and has

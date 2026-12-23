@@ -40,6 +40,15 @@ _MAX_RESPONSE_BYTES: Final = 32 * 1024 * 1024
 _MAX_RETRY_SECONDS: Final = 24 * 60 * 60
 _TIMEOUT: Final = ClientTimeout(total=API_TIMEOUT_SECONDS)
 
+# SemVer 2.0.0 with the existing optional NetBird "v" prefix.
+_SEMVER_NUMBER: Final = r"(?:0|[1-9][0-9]*)"
+_SEMVER_PRERELEASE_ID: Final = rf"(?:{_SEMVER_NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+_CLIENT_VERSION: Final = re.compile(
+    rf"v?(?P<major>{_SEMVER_NUMBER})\.(?P<minor>{_SEMVER_NUMBER})\.{_SEMVER_NUMBER}"
+    rf"(?:-{_SEMVER_PRERELEASE_ID}(?:\.{_SEMVER_PRERELEASE_ID})*)?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
+
 
 class NetBirdError(Exception):
     """Base exception for safe NetBird API failures."""
@@ -474,13 +483,11 @@ def _parse_local_flags(value: Any, version: str | None) -> NetBirdPeerLocalFlags
         return NetBirdPeerLocalFlags()
 
     # Management can serialize zero-valued flags for clients that never sent them.
-    client_version = re.fullmatch(
-        r"v?([0-9]{1,6})\.([0-9]{1,6})\.[0-9]{1,6}", version or ""
-    )
-    supports_flags = client_version is not None and (
-        int(client_version[1]),
-        int(client_version[2]),
-    ) >= (0, 61)
+    supports_flags = False
+    if (client_version := _CLIENT_VERSION.fullmatch(version or "")) is not None:
+        major, minor = client_version.group("major", "minor")
+        # Check the feature threshold using the base major/minor version.
+        supports_flags = major != "0" or len(minor) > 2 or int(minor) >= 61
 
     def reported_flag(key: str) -> bool | None:
         flag = _reported_bool(value.get(key))

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -13,6 +13,7 @@ from pytest_homeassistant_custom_component.common import (  # type: ignore[impor
     MockConfigEntry,
 )
 
+from custom_components.netbird.api import NetBirdApiClient
 from custom_components.netbird.const import CONF_ACCOUNT_ID, CONF_API_TOKEN, DOMAIN
 from custom_components.netbird.models import (
     NetBirdAccount,
@@ -148,6 +149,58 @@ async def test_security_counts_and_setup_snapshot(hass: HomeAssistant) -> None:
         assert _state(hass, _entity_id(hass, "firewall_disabled_count")).state == "1"
         assert _state(hass, setup_id) == snapshot
         assert client.async_get_account.await_count == 2
+
+
+async def test_build_metadata_preserves_firewall_entity_and_total(
+    hass: HomeAssistant,
+) -> None:
+    """Exercise versioned API data through setup, reload, and a peer refresh."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    mobile = {
+        "id": "mobile",
+        "version": "0.83.2+e1b317a4c",
+        "local_flags": {"disable_firewall": False},
+    }
+    server = {
+        "id": "server",
+        "version": "0.85.2",
+        "local_flags": {"disable_firewall": True},
+    }
+    payloads: dict[str, object] = {
+        "/api/accounts": [{"id": ACCOUNT}],
+        "/api/peers": [mobile, server],
+        "/api/networks": [],
+    }
+
+    async def get_json(path: str) -> object:
+        return payloads[path]
+
+    with patch.object(NetBirdApiClient, "_async_get_json", side_effect=get_json):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        total_id = _entity_id(hass, "firewall_disabled_count")
+        assert _state(hass, total_id).state == "1"
+
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{ACCOUNT}:mobile:disable_firewall"
+        )
+        assert entity_id is not None
+        entity = registry.async_get(entity_id)
+        assert entity is not None
+        assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(entity_id) is None
+
+        registry.async_update_entity(entity_id, disabled_by=None)
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert _state(hass, entity_id).state == STATE_OFF
+        assert _state(hass, total_id).state == "1"
+
+        payloads["/api/peers"] = [{**mobile, "local_flags": {}}, server]
+        await entry.runtime_data.coordinator.async_refresh()
+        assert _state(hass, total_id).state == STATE_UNKNOWN
 
 
 async def test_account_counts_availability_and_reload(hass: HomeAssistant) -> None:

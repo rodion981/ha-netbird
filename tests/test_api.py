@@ -394,6 +394,7 @@ async def test_invalid_account_schema(payload: Any) -> None:
         [None],
         [{}],
         [{"id": "peer", "connected": "yes"}],
+        [{"id": "peer", "version": 86}],
         [{"id": "peer", "accessible_peers_count": True}],
         [{"id": "peer", "extra_dns_labels": ["valid", 3]}],
         [{"id": "peer", "groups": "group"}],
@@ -601,6 +602,59 @@ async def test_invalid_token_never_sent(token: str) -> None:
     with pytest.raises(NetBirdAuthenticationError):
         await client.async_get_account()
     assert not session.requests
+
+
+@pytest.mark.parametrize(
+    ("version", "supports_flags"),
+    [
+        ("0.83.2", True),
+        ("0.83.2+e1b317a4c", True),
+        ("0.85.2", True),
+        ("0.86.0-rc.2", True),
+        ("0.86.0-rc.2+build.123", True),
+        ("v0.61.0-rc.0+001", True),
+        ("0.60.9+build.123", False),
+        ("0.60.9-rc.2+build.123", False),
+        ("00.86.0", False),
+        ("0.86.0-rc.02", False),
+        ("0.86.0+", False),
+        ("0.86.0+build..123", False),
+        ("0.86", False),
+        (None, False),
+    ],
+)
+async def test_firewall_flag_from_versioned_peer_payloads(
+    version: str | None, supports_flags: bool
+) -> None:
+    """Trust only reported booleans and recognize valid SemVer suffixes."""
+    flags: tuple[dict[str, object], ...] = (
+        {"disable_firewall": False},
+        {"disable_firewall": True},
+        {"disable_firewall": "false"},
+        {"disable_firewall": 0},
+        {"disable_firewall": None},
+        {},
+    )
+    version_field = {"version": version} if version is not None else {}
+    client, session = make_client(
+        FakeResponse(
+            [
+                {"id": f"peer-{i}", "local_flags": fields, **version_field}
+                for i, fields in enumerate(flags)
+            ]
+        )
+    )
+
+    peers = await client.async_get_peers()
+    assert tuple(peer.local_flags.disable_firewall for peer in peers) == (
+        False if supports_flags else None,
+        True,
+        None,
+        None,
+        None,
+        None,
+    )
+    assert len(session.requests) == 1
 
 
 async def test_security_snapshot_parses_only_allowlisted_fields() -> None:

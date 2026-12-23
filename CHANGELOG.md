@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.1.0-rc.2] - 2026-12-23
+
+### Fixed
+
+- Recognize NetBird client versions with SemVer pre-release identifiers and build metadata, including mobile builds such as `0.83.2+e1b317a4c`. An explicit `false` from a supported client now contributes to the firewall diagnostic and account total. Missing or invalid flags remain unknown.
+
 ## [1.1.0-rc.1] - 2026-12-23
 
 Peer Security & Network Health. This release candidate requires Home Assistant 2026.9.3 or later.
@@ -171,6 +177,7 @@ Peer Security & Network Health. This release candidate requires Home Assistant 2
 - Requests use Home Assistant's shared async HTTP session and a 10-second timeout.
 - Logs and diagnostics exclude tokens, raw API responses, private addresses, and peer identities.
 
+[1.1.0-rc.2]: https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.2
 [1.1.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.1
 [1.0.6]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6
 [1.0.5]: https://github.com/rodion981/ha-netbird/releases/tag/v1.0.5

@@ -1,10 +1,10 @@
 <!-- ha-marketplace:exclude-start -->
-<!-- netbird-doc-contract: {"release":"1.1.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.1.0-rc.2","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 # NetBird HA Monitor
 
 <img align="right" src="custom_components/netbird/brand/icon.png" width="56" alt="NetBird">
 
-[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.1.0-rc.1 pre-release](https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.1) · [MIT](LICENSE)
+[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.1.0-rc.2 pre-release](https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.2) · [MIT](LICENSE)
 <!-- ha-marketplace:exclude-end -->
 
 **English** · [Українською](https://github.com/rodion981/ha-netbird/blob/main/README.uk.md)
@@ -74,7 +74,7 @@ The **Accessible peers** sensor reports the server value. The [NetBird v0.85.1 p
 
 ### Peer Security & Network Health
 
-These features are included in `v1.1.0-rc.1`. The stable release is [v1.0.6](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6).
+These features are included in `v1.1.0-rc.2`. The stable release is [v1.0.6](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6).
 
 - Account sensors count expired logins, pending approvals and peers reporting disabled firewall management among peers visible to the token. Each exact total is `unknown` if any visible peer's corresponding value is unknown. A collection problem sensor reports peer and topology collection failures and the number of incomplete topology sections in its attributes.
 - An optional, disabled-by-default setup settings snapshot shows its capture time and selected login, inactivity, automatic update and post-quantum settings. It is captured at setup or reload, not refreshed during normal polling.
@@ -82,7 +82,7 @@ These features are included in `v1.1.0-rc.1`. The stable release is [v1.0.6](htt
 - Optional peer diagnostics, disabled by default, report `disable_dns`, `disable_client_routes`, `disable_firewall` and `server_ssh_allowed`. The last is distinct from the existing SSH setting. A default `false` from older or unknown client versions is treated as unknown. These flags do not prove protection or reachability.
 - Missing peers remain unavailable and keep their registry settings indefinitely. In Repairs, follow the local account and candidate device links. Verify each deletion as a NetBird administrator before confirming the entire list. Cleanup requires ten further successful polls. Reload, a changed peer list, a failed peer or topology refresh, incomplete router data or a direct router conflict cancels consent. During uncertainty, `collection_problem` reports `peer_visibility_incomplete` and security totals and redundancy are unknown. Peer counts describe visible peers only. Partial access loss without prior inventory can go undetected.
 
-The request budget is one peer request per 60 seconds and `1 + 2N` topology requests per five minutes. Settings are captured during the existing account request at setup. See the [release notes](docs/releases/v1.1.0-rc.1.md).
+The request budget is one peer request per 60 seconds and `1 + 2N` topology requests per five minutes. Settings are captured during the existing account request at setup. See the [release notes](docs/releases/v1.1.0-rc.2.md).
 
 ## Single card or full dashboard
 
@@ -123,7 +123,7 @@ To remove an account, delete its entry in **Settings → Devices & services**. R
 
 ## Upgrade or uninstall
 
-Back up Home Assistant before upgrading. To try this release candidate, select `v1.1.0-rc.1` explicitly in HACS once it is available. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
+Back up Home Assistant before upgrading. To try this release candidate, select `v1.1.0-rc.2` explicitly in HACS once it is available. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
 
 After removing all accounts, uninstall the project from Marketplace or HACS. For manual installations, remove only `custom_components/netbird` and restart.
 
