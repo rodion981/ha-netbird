@@ -24,6 +24,7 @@ from .api import (
     NetBirdPermissionError,
     NetBirdUpdateError,
 )
+from .audit import AuditUpdate, async_remove_audit_history, create_audit_coordinator
 from .const import (
     CONF_ACCOUNT_ID,
     CONF_API_TOKEN,
@@ -39,7 +40,7 @@ from .deployment import (
 )
 from .lifecycle import NetBirdPeerLifecycle
 from .models import NetBirdAccount
-from .monitoring import NetBirdMonitoring
+from .monitoring import NetBirdMonitorCoordinator, NetBirdMonitoring
 from .topology import NetBirdTopologyCoordinator
 from .topology_lifecycle import async_setup_topology_lifecycle
 from .transport import async_get_netbird_session
@@ -62,6 +63,7 @@ class NetBirdRuntimeData:
     settings_captured_at: datetime
     peer_lifecycle: NetBirdPeerLifecycle
     monitoring: NetBirdMonitoring
+    audit: NetBirdMonitorCoordinator[AuditUpdate] | None
 
     @property
     def account_id(self) -> str:
@@ -169,6 +171,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
     monitoring = NetBirdMonitoring(
         hass, entry, client, coordinator, account, settings_captured_at
     )
+    audit = (
+        create_audit_coordinator(hass, entry, client)
+        if monitoring.options.audit_events
+        else None
+    )
     entry.runtime_data = NetBirdRuntimeData(
         client=client,
         coordinator=coordinator,
@@ -180,24 +187,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
         settings_captured_at=settings_captured_at,
         peer_lifecycle=peer_lifecycle,
         monitoring=monitoring,
+        audit=audit,
     )
-    await hass.config_entries.async_forward_entry_setups(entry, _platforms(monitoring))
+    await hass.config_entries.async_forward_entry_setups(entry, _platforms(entry))
     peer_lifecycle.async_start()
     async_setup_topology_lifecycle(hass, entry)
     monitoring.async_start(hass, entry)
+    if audit is not None:
+        monitoring.async_start_poller(hass, entry, audit)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> bool:
     """Unload platforms and their coordinator listeners."""
     monitoring = entry.runtime_data.monitoring
-    if not await hass.config_entries.async_unload_platforms(
-        entry, _platforms(monitoring)
-    ):
+    if not await hass.config_entries.async_unload_platforms(entry, _platforms(entry)):
         return False
+    if entry.runtime_data.audit is not None:
+        await entry.runtime_data.audit.async_shutdown()
     await monitoring.async_shutdown()
     return True
 
 
-def _platforms(monitoring: NetBirdMonitoring) -> tuple[Platform, ...]:
-    return (*PLATFORMS, Platform.UPDATE) if monitoring.management else PLATFORMS
+async def async_remove_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> None:
+    """Remove the checkpoint even if auditing is currently disabled."""
+    await async_remove_audit_history(hass, entry)
+
+
+def _platforms(entry: NetBirdConfigEntry) -> tuple[Platform, ...]:
+    runtime = entry.runtime_data
+    platforms = (
+        (*PLATFORMS, Platform.UPDATE) if runtime.monitoring.management else PLATFORMS
+    )
+    return (*platforms, Platform.EVENT) if runtime.audit else platforms

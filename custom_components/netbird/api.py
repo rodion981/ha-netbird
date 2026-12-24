@@ -23,8 +23,11 @@ from aiohttp import (
 from .const import API_BASE_URL, API_TIMEOUT_SECONDS
 from .deployment import NetBirdBlockedAddressError
 from .models import (
+    AUDIT_EVENT_CODES,
+    AUDIT_WINDOW_LIMIT,
     NetBirdAccount,
     NetBirdAccountSettings,
+    NetBirdAuditRecord,
     NetBirdManagementVersion,
     NetBirdNetwork,
     NetBirdPeer,
@@ -38,6 +41,8 @@ _ACCOUNTS_PATH: Final = "/api/accounts"
 _PEERS_PATH: Final = "/api/peers"
 _NETWORKS_PATH: Final = "/api/networks"
 _INSTANCE_VERSION_PATH: Final = "/api/instance/version"
+_AUDIT_PATH: Final = "/api/events/audit"
+_MAX_AUDIT_RESPONSE_BYTES: Final = 8 * 1024 * 1024
 _MAX_RESPONSE_BYTES: Final = 32 * 1024 * 1024
 _MAX_RETRY_SECONDS: Final = 24 * 60 * 60
 _TIMEOUT: Final = ClientTimeout(total=API_TIMEOUT_SECONDS)
@@ -191,6 +196,43 @@ class NetBirdApiClient:
             latest=reported_version(info.get("management_available_version")),
         )
 
+    async def async_get_audit_events(self) -> tuple[NetBirdAuditRecord, ...]:
+        """Return bounded audit identities, timestamps and allowlisted codes."""
+        payload = await self._async_get_json(_AUDIT_PATH)
+        events = _require_list(payload, "audit events")
+        if len(events) > AUDIT_WINDOW_LIMIT:
+            raise NetBirdSchemaError("NetBird audit event count exceeds limit")
+
+        seen: dict[str, tuple[datetime, str]] = {}
+        records: list[NetBirdAuditRecord] = []
+        for item in events:
+            event = _require_mapping(item, "audit event")
+            event_id = event.get("id")
+            code = event.get("activity_code")
+            timestamp = _optional_timestamp(event, "timestamp")
+            if (
+                not isinstance(event_id, str)
+                or not re.fullmatch(r"[A-Za-z0-9._~-]{1,64}", event_id)
+                or event_id in (".", "..")
+                or not isinstance(code, str)
+                or not code
+                or len(code) > 128
+                or timestamp is None
+            ):
+                raise NetBirdSchemaError("NetBird audit event fields are invalid")
+            identity = (timestamp, code)
+            if event_id in seen and seen[event_id] != identity:
+                raise NetBirdSchemaError("NetBird audit event identifier conflicts")
+            seen[event_id] = identity
+            records.append(
+                NetBirdAuditRecord(
+                    id=event_id,
+                    timestamp=timestamp,
+                    code=code if code in AUDIT_EVENT_CODES else None,
+                )
+            )
+        return tuple(records)
+
     async def async_get_peers(self) -> tuple[NetBirdPeer, ...]:
         """Return normalized peers available to the PAT."""
         payload = await self._async_get_json(_PEERS_PATH)
@@ -279,8 +321,13 @@ class NetBirdApiClient:
                     response.headers.get("Retry-After"),
                 )
                 body = bytearray()
+                max_bytes = (
+                    _MAX_AUDIT_RESPONSE_BYTES
+                    if path == _AUDIT_PATH
+                    else _MAX_RESPONSE_BYTES
+                )
                 async for chunk in response.content.iter_chunked(65536):
-                    if len(body) + len(chunk) > _MAX_RESPONSE_BYTES:
+                    if len(body) + len(chunk) > max_bytes:
                         raise NetBirdDataError("NetBird response exceeds size limit")
                     body.extend(chunk)
                 try:

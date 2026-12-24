@@ -19,6 +19,7 @@ SETTINGS_REFRESH = "settings_refresh"
 SSO_DEADLINES = "sso_deadlines"
 CLIENT_COMPARISON = "client_comparison"
 MANAGEMENT_VERSION = "management_version"
+AUDIT_EVENTS = "audit_events"
 PEER_IDS = "peer_ids"
 MAX_SELECTED_PEERS = 5
 
@@ -31,6 +32,7 @@ class MonitoringOptions:
     sso_deadlines: bool = False
     client_comparison: bool = False
     management_version: bool = False
+    audit_events: bool = False
     peer_ids: tuple[str, ...] = ()
 
     @classmethod
@@ -53,6 +55,7 @@ class MonitoringOptions:
                 entry.data.get(CONF_DEPLOYMENT_TYPE) == DEPLOYMENT_SELF_HOSTED
                 and options.get(MANAGEMENT_VERSION) is True
             ),
+            audit_events=options.get(AUDIT_EVENTS) is True,
             peer_ids=tuple(selected),
         )
 
@@ -105,6 +108,7 @@ class NetBirdOptionsFlow(OptionsFlowWithReload):
             vol.Required(SETTINGS_REFRESH, default=current.settings_refresh): bool,
             vol.Required(SSO_DEADLINES, default=current.sso_deadlines): bool,
             vol.Required(CLIENT_COMPARISON, default=current.client_comparison): bool,
+            vol.Required(AUDIT_EVENTS, default=current.audit_events): bool,
             vol.Optional(
                 PEER_IDS, default=list(current.peer_ids)
             ): selector.SelectSelector(

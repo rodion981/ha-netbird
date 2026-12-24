@@ -5,6 +5,31 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+AUDIT_WINDOW_LIMIT = 10_000
+AUDIT_EVENT_CODES = (
+    "peer.user.add",
+    "peer.setupkey.add",
+    "user.peer.delete",
+    "peer.login.expire",
+    "peer.approve",
+    "peer.approval.revoke",
+    "policy.add",
+    "policy.update",
+    "policy.delete",
+    "network.create",
+    "network.update",
+    "network.delete",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class NetBirdAuditRecord:
+    """Minimal audit identity and its allowlisted type, if any."""
+
+    id: str
+    timestamp: datetime
+    code: str | None
+
 
 @dataclass(frozen=True, slots=True)
 class NetBirdAccount:

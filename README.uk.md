@@ -1,10 +1,10 @@
 <!-- ha-marketplace:exclude-start -->
-<!-- netbird-doc-contract: {"release":"1.2.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.3.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version","/api/events/audit"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 # NetBird HA Monitor
 
 <img align="right" src="custom_components/netbird/brand/icon.png" width="56" alt="NetBird">
 
-[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [Примітки до v1.2.0-rc.1](docs/releases/v1.2.0-rc.1.md#українська) · [MIT](LICENSE)
+[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [Примітки до v1.3.0-rc.1](docs/releases/v1.3.0-rc.1.md#українська) · [MIT](LICENSE)
 <!-- ha-marketplace:exclude-end -->
 
 [English](https://github.com/rodion981/ha-netbird/blob/main/README.md) · **Українською**
@@ -98,6 +98,14 @@ _Приклад панелі Home Assistant на демонстраційних 
 
 Кожна вибрана карта додає один GET раз на 15 хвилин, до двох одночасних запитів карт на запис. Налаштування, обидві оцінки SSO й порівняння версій ділять один GET облікового запису раз на шість годин і використовують наявну відповідь під час запуску. Перевірка версії власного Management додає один GET раз на 12 годин. Карти й версія Management проходять першу перевірку у фоні після запуску або перезавантаження запису. Відмова додаткового запиту не впливає на основний моніторинг пірів і топології. Залежні сутності не використовують прострочені знімки політики або знімки після невдалого оновлення.
 
+## Події аудиту
+
+У [кандидаті `v1.3.0-rc.1`](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1) у діалозі **Налаштувати** облікового запису є опція **Стежити за подіями аудиту**. Початково вона вимкнена. Для ввімкнення потрібен PAT сервісного користувача з правом читати Events. Інтеграція виконує один фоновий GET після завантаження й один GET раз на 15 хвилин, поки опитування ввімкнене. Брак доступу або відмова маршруту не переривають основний моніторинг.
+
+Перший успішний збір мовчки фіксує початковий стан. Сутність **Подія аудиту** публікує вибрані події реєстрації, видалення, завершення строку входу та схвалення пірів, а також зміни політик і мереж. Подія містить лише дозволений код NetBird, ідентифікатор і час джерела. Дані ініціатора, ідентифікатори цілей, описи та метадані відкидаються. Recorder може зберігати опубліковані поля.
+
+Відповідь обмежено 8 МіБ після декомпресії та 10 000 рядками. Home Assistant зберігає до 2 048 ідентифікаторів подій і часових позначок на обліковий запис. Сенсор **Прогалина в історії аудиту** повідомляє про втрату перекриття, неоднозначну межу історії, можливе переривання доставки під час перезапуску й перевищення ліміту 32 опублікованих подій за цикл. За втрати перекриття інтеграція мовчки створює нову контрольну точку. Збій запиту залишає попередню контрольну точку. NetBird повертає обмежене вікно без курсора, тому повнота доставки не гарантується.
+
 ## Картка або повна панель
 
 **Для наявної панелі** скопіюйте [картку українською](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.uk.yaml) або [англійською](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.yaml). У режимі редагування додайте картку вручну, вставте весь YAML у редактор коду картки й збережіть. Вказувати `entity_id` не потрібно.
@@ -137,14 +145,14 @@ _Приклад панелі Home Assistant на демонстраційних 
 
 ## Оновлення й видалення інтеграції
 
-Перед оновленням створіть резервну копію Home Assistant. Щоб випробувати кандидата, після його публікації виберіть у HACS саме [`v1.2.0-rc.1`](https://github.com/rodion981/ha-netbird/releases/tag/v1.2.0-rc.1). Починаючи з версії 2026.11, відкрийте **Налаштування → Оновлення**. У старіших версіях оновлюйте через HACS. Для ручного оновлення замініть папку інтеграції файлами нового релізу й перезапустіть Home Assistant. Якщо потрібен перезапуск, виконайте інструкції в **Налаштування → Система → Виправлення проблем**.
+Перед оновленням створіть резервну копію Home Assistant. Щоб випробувати кандидата, виберіть у HACS саме [`v1.3.0-rc.1`](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1). Починаючи з версії 2026.11, відкрийте **Налаштування → Оновлення**. У старіших версіях оновлюйте через HACS. Для ручного оновлення замініть папку інтеграції файлами нового релізу й перезапустіть Home Assistant. Якщо потрібен перезапуск, виконайте інструкції в **Налаштування → Система → Виправлення проблем**.
 
 Коли всі облікові записи від’єднано, видаліть інтеграцію через Marketplace або HACS. Якщо встановлювали вручну, видаліть лише папку `custom_components/netbird` і перезапустіть Home Assistant.
 
 <!-- ha-marketplace:exclude-start -->
 ## API та розробка
 
-Інтеграція використовує п’ять основних і два додаткові маршрути читання [API керування NetBird](https://docs.netbird.io/api/guides/quickstart).
+Інтеграція використовує п’ять основних і три додаткові маршрути читання [API керування NetBird](https://docs.netbird.io/api/guides/quickstart).
 
 - `GET /api/accounts`
 - `GET /api/peers`
@@ -153,6 +161,7 @@ _Приклад панелі Home Assistant на демонстраційних 
 - `GET /api/networks/{id}/routers`
 - `GET /api/peers/{id}/accessible-peers` (лише для вибраних пірів)
 - `GET /api/instance/version` (лише для власного сервера з увімкненим моніторингом версії)
+- `GET /api/events/audit` (лише з увімкненим аудитом)
 
 Інформація про групи надходить разом зі списком пірів. Інтеграція не підтримує застарілі Routes, вибір клієнта MSP, автоматичне виявлення, mTLS і метрики трафіку.
 

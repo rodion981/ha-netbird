@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.3.0-rc.1] - 2026-12-25
+
+### Added
+
+- Opt-in audit polling with one Home Assistant event entity and a gap diagnostic per NetBird account. The first snapshot is silent. A bounded local checkpoint suppresses replay after reload and restarts.
+- Only selected activity codes, the source event ID and the source timestamp are published. Audit requests and event delivery have separate limits.
+
 ## [1.2.0-rc.1] - 2026-12-23
 
 Advanced Monitoring for Home Assistant 2026.9.3 or later. This candidate retains the fixes from 1.1.0-rc.2.
@@ -187,6 +194,7 @@ Peer Security & Network Health. This release candidate requires Home Assistant 2
 - Requests use Home Assistant's shared async HTTP session and a 10-second timeout.
 - Logs and diagnostics exclude tokens, raw API responses, private addresses, and peer identities.
 
+[1.3.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1
 [1.2.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.2.0-rc.1
 [1.1.0-rc.2]: https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.2
 [1.1.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.1

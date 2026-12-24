@@ -105,6 +105,7 @@
           "settings_refresh": "Show refreshed account settings",
           "sso_deadlines": "Estimate SSO deadlines",
           "client_comparison": "Compare clients with the account's pinned version",
+          "audit_events": "Monitor audit events",
           "management_version": "Monitor the self-hosted Management version",
           "peer_ids": "Peers for visible map monitoring (up to five)"
         }
@@ -115,7 +116,17 @@
     }
   },
   "entity": {
+    "event": {
+      "audit_events": {
+        "name": "Audit event",
+        "state_attributes": {
+          "event_id": {"name": "Event ID"},
+          "source_timestamp": {"name": "Source timestamp"}
+        }
+      }
+    },
     "binary_sensor": {
+      "audit_history_gap": {"name": "Audit history gap"},
       "disable_dns": {"name": "Client DNS management disabled"},
       "disable_client_routes": {"name": "Client routes disabled"},
       "disable_firewall": {"name": "Client firewall management disabled"},

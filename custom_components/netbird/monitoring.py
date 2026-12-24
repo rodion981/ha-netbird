@@ -226,11 +226,21 @@ class NetBirdMonitoring:
         if self.settings is not None:
             entry.async_on_unload(self.settings.async_add_listener(_poll_listener))
         for poller in self._pollers:
-            entry.async_on_unload(poller.async_add_listener(_poll_listener))
-            if not entry.pref_disable_polling:
-                entry.async_create_background_task(
-                    hass, poller.async_refresh(), poller.name
-                )
+            self.async_start_poller(hass, entry, poller)
+
+    @staticmethod
+    @callback
+    def async_start_poller(
+        hass: HomeAssistant,
+        entry: NetBirdConfigEntry,
+        poller: DataUpdateCoordinator[Any],
+    ) -> None:
+        """Schedule an enabled optional poll independently of its entities."""
+        entry.async_on_unload(poller.async_add_listener(_poll_listener))
+        if not entry.pref_disable_polling:
+            entry.async_create_background_task(
+                hass, poller.async_refresh(), poller.name
+            )
 
     async def async_shutdown(self) -> None:
         """Stop optional requests before the entry releases its HTTP session."""

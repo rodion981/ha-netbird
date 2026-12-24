@@ -16,11 +16,14 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import NetBirdConfigEntry
+from .audit import AuditUpdate
 from .const import DOMAIN
 from .entity import NetBirdPeerEntity
 from .models import NetBirdPeer, NetBirdResource
+from .monitoring import NetBirdMonitorCoordinator
 from .topology_entity import NetBirdNetworkEntity, NetBirdResourceEntity
 
 PARALLEL_UPDATES = 0
@@ -95,6 +98,10 @@ async def async_setup_entry(
     coordinator = entry.runtime_data.coordinator
     known_entities: set[tuple[str, str]] = set()
     async_add_entities([NetBirdCollectionHealthBinarySensor(entry)])
+    if (audit := entry.runtime_data.audit) is not None:
+        async_add_entities(
+            [NetBirdAuditGapSensor(entry.runtime_data.account_id, audit)]
+        )
 
     @callback
     def add_new_entities() -> None:
@@ -215,6 +222,42 @@ async def async_setup_entry(
 
     add_new_resource_entities()
     entry.async_on_unload(topology.async_add_listener(add_new_resource_entities))
+
+
+class NetBirdAuditGapSensor(
+    CoordinatorEntity[NetBirdMonitorCoordinator[AuditUpdate]], BinarySensorEntity
+):
+    """Flag a poll with intentionally skipped or potentially missing events."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "audit_history_gap"
+
+    def __init__(
+        self, account_id: str, audit: NetBirdMonitorCoordinator[AuditUpdate]
+    ) -> None:
+        super().__init__(audit)
+        self._attr_unique_id = f"{account_id}:audit_history_gap"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, account_id)})
+
+    @property
+    @override
+    def is_on(self) -> bool | None:
+        data = self.coordinator.data
+        return data.gap_reason is not None if data is not None else None
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        data = self.coordinator.data
+        if data is None or data.gap_reason is None:
+            return None
+        return {"reason": data.gap_reason}
+
+    @override
+    async def async_update(self) -> None:
+        """Keep audit requests on their configured polling interval."""
 
 
 class NetBirdCollectionHealthBinarySensor(BinarySensorEntity):

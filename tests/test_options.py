@@ -48,6 +48,7 @@ async def test_options_reload_and_limit_selected_peers(hass: HomeAssistant) -> N
             "settings_refresh": True,
             "sso_deadlines": False,
             "client_comparison": False,
+            "audit_events": True,
             "peer_ids": [peer.id for peer in peers],
         }
         invalid = await hass.config_entries.options.async_configure(
@@ -68,6 +69,7 @@ async def test_options_reload_and_limit_selected_peers(hass: HomeAssistant) -> N
         assert client.async_get_peers.await_count == calls
         assert MonitoringOptions.from_entry(entry).peer_ids == tuple(selected_peers)
         assert MonitoringOptions.from_entry(entry).needs_settings
+        assert MonitoringOptions.from_entry(entry).audit_events
 
 
 def test_options_ignore_management_on_cloud_and_validate_stored_values() -> None:

@@ -1131,7 +1131,7 @@ wheels = [
 
 [[package]]
 name = "ha-netbird"
-version = "1.2.0rc1"
+version = "1.3.0rc1"
 source = { virtual = "." }
 
 [package.dev-dependencies]

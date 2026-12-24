@@ -30,6 +30,7 @@ EXPECTED_ENDPOINTS = (
     "/api/networks/{id}/routers",
     "/api/peers/{id}/accessible-peers",
     "/api/instance/version",
+    "/api/events/audit",
 )
 LIVE_CONTRACT_RUN_URL = (
     "https://github.com/rodion981/ha-netbird/actions/runs/36159603786/job/108170984157"
@@ -197,6 +198,7 @@ def test_icons_cover_entities_without_device_class() -> None:
             "approval_required",
             "login_expired",
             "collection_problem",
+            "audit_history_gap",
             "enabled_resources_without_policies",
             "routing_redundancy_lost",
         },
@@ -209,6 +211,7 @@ def test_icons_cover_entities_without_device_class() -> None:
             "refreshed_account_settings",
         },
         "update": set(),
+        "event": set(),
     }.items():
         assert set(icons[platform]) == set(entities[platform]) - native
         assert all(

@@ -1,10 +1,10 @@
 <!-- ha-marketplace:exclude-start -->
-<!-- netbird-doc-contract: {"release":"1.2.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.3.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version","/api/events/audit"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 # NetBird HA Monitor
 
 <img align="right" src="custom_components/netbird/brand/icon.png" width="56" alt="NetBird">
 
-[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.2.0-rc.1 notes](docs/releases/v1.2.0-rc.1.md) · [MIT](LICENSE)
+[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.3.0-rc.1 notes](docs/releases/v1.3.0-rc.1.md) · [MIT](LICENSE)
 <!-- ha-marketplace:exclude-end -->
 
 **English** · [Українською](https://github.com/rodion981/ha-netbird/blob/main/README.uk.md)
@@ -98,6 +98,14 @@ In `v1.2.0-rc.1`, open your NetBird entry's **Configure** dialog under **Setting
 
 Each selected map adds one GET per 15 minutes with at most two requests running concurrently per entry. Settings, both SSO estimates and the fleet comparison share one account GET per six hours and reuse the account response from setup. Self-hosted version monitoring adds one GET per 12 hours. Maps and Management version run an initial background check after setup or reload. An optional request failure does not affect core peer or topology monitoring. Expired or failed settings snapshots are withheld from dependent entities.
 
+## Audit Events
+
+The [`v1.3.0-rc.1` candidate](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1) adds **Monitor audit events** under the account's **Configure** dialog. It starts disabled. Enable it with a service-user PAT permitted to read Events. The integration performs one background GET after loading and one GET every 15 minutes while polling is enabled. Permission or endpoint failures leave the core monitoring available.
+
+The first successful collection establishes a silent baseline. The account's **Audit event** entity publishes selected peer enrollment, deletion, login expiry and approval events, plus policy and network changes. Each event contains the allowlisted NetBird activity code, event ID and source timestamp. Actor data, target identifiers, descriptions and metadata are discarded. Home Assistant Recorder can retain the published fields.
+
+The response is limited to 8 MiB decompressed and 10,000 rows. Home Assistant stores up to 2,048 event IDs and timestamps per account. The **Audit history gap** sensor flags loss of overlap, ambiguous history boundaries, potential delivery interruption across restart and bursts exceeding 32 published events per poll. After loss of overlap, the integration establishes a new silent baseline. Failed refreshes leave the checkpoint intact. Delivery is best effort because NetBird supplies a bounded window without a cursor.
+
 ## Single card or full dashboard
 
 **For an existing dashboard**, copy the [English card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.yaml) or [Ukrainian card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.uk.yaml). Edit the dashboard, choose **Add card → Manual**, paste the entire YAML into the card editor and save. No manual `entity_id` settings are needed.
@@ -137,14 +145,14 @@ To remove an account, delete its entry in **Settings → Devices & services**. R
 
 ## Upgrade or uninstall
 
-Back up Home Assistant before upgrading. To try this release candidate, select [`v1.2.0-rc.1`](https://github.com/rodion981/ha-netbird/releases/tag/v1.2.0-rc.1) explicitly in HACS once it is available. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
+Back up Home Assistant before upgrading. To try this release candidate, select [`v1.3.0-rc.1`](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1) explicitly in HACS. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
 
 After removing all accounts, uninstall the project from Marketplace or HACS. For manual installations, remove only `custom_components/netbird` and restart.
 
 <!-- ha-marketplace:exclude-start -->
 ## API and development
 
-The integration uses five core [Management API](https://docs.netbird.io/api/guides/quickstart) endpoints and two opt-in endpoints.
+The integration uses five core [Management API](https://docs.netbird.io/api/guides/quickstart) endpoints and three opt-in endpoints.
 
 - `GET /api/accounts`
 - `GET /api/peers`
@@ -153,6 +161,7 @@ The integration uses five core [Management API](https://docs.netbird.io/api/guid
 - `GET /api/networks/{id}/routers`
 - `GET /api/peers/{id}/accessible-peers` (selected peers only)
 - `GET /api/instance/version` (self-hosted Management monitoring only)
+- `GET /api/events/audit` (audit monitoring only)
 
 Group membership comes from the peer list. Legacy Routes, MSP tenant selection, discovery, mTLS and traffic metrics are outside the scope of this integration.
 

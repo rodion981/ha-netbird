@@ -36,6 +36,9 @@
     },
     "update": {
       "management_version": {"default": "mdi:update"}
+    },
+    "event": {
+      "audit_events": {"default": "mdi:clipboard-text-clock-outline"}
     }
   }
 }
