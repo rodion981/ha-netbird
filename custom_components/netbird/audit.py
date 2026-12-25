@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -50,6 +52,7 @@ class AuditHistory:
     suppressed_through: datetime | None = None
     gap_reason: str | None = None
     delivery_pending: bool = False
+    window_fingerprint: str | None = None
 
     def as_storage(self) -> dict[str, Any]:
         return {
@@ -61,6 +64,7 @@ class AuditHistory:
             ),
             "gap_reason": self.gap_reason,
             "delivery_pending": self.delivery_pending,
+            "window_fingerprint": self.window_fingerprint,
         }
 
     @classmethod
@@ -71,6 +75,13 @@ class AuditHistory:
         if gap is not None and (not isinstance(gap, str) or gap not in _GAP_REASONS):
             return None
         pending = data.get("delivery_pending")
+        fingerprint = data.get("window_fingerprint")
+        if fingerprint is not None and (
+            not isinstance(fingerprint, str)
+            or len(fingerprint) != 64
+            or any(char not in "0123456789abcdef" for char in fingerprint)
+        ):
+            fingerprint = None
         if len(seen) > HISTORY_LIMIT or type(pending) is not bool:
             return None
         try:
@@ -81,6 +92,7 @@ class AuditHistory:
                 _stored_time(cutoff) if cutoff is not None else None,
                 gap,
                 pending,
+                fingerprint,
             )
         except ValueError, OverflowError:
             return None
@@ -101,6 +113,22 @@ def reconcile_audit(
 ) -> tuple[AuditHistory, AuditUpdate]:
     """Deliver only new allowlisted events from an overlapping window."""
     current = {record.id: record for record in records}
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            sorted(
+                (record.id, record.timestamp.isoformat(), record.code)
+                for record in current.values()
+            ),
+            ensure_ascii=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    if (
+        previous is not None
+        and previous.seen
+        and (previous.window_fingerprint == fingerprint)
+    ):
+        return replace(previous, gap_reason=None, delivery_pending=False), AuditUpdate()
     seen = {key: record.timestamp for key, record in current.items()}
     cutoff = previous.suppressed_through if previous else None
     gap: str | None = None
@@ -140,7 +168,7 @@ def reconcile_audit(
         seen = dict(ordered[-HISTORY_LIMIT:])
 
     return (
-        AuditHistory(seen, cutoff, gap, delivery_pending=bool(events)),
+        AuditHistory(seen, cutoff, gap, bool(events), fingerprint),
         AuditUpdate(tuple(events[-DELIVERY_LIMIT:]), gap),
     )
 

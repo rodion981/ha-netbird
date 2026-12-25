@@ -249,7 +249,7 @@ async def test_optional_failure_isolated_and_honors_retry(
         return []
 
     with patch(
-        "custom_components.netbird.api.NetBirdApiClient._async_get_json",
+        "custom_components.netbird.api.NetBirdApiClient._async_request_json",
         side_effect=get_json,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)

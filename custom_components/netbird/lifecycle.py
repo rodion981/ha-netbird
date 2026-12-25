@@ -137,6 +137,10 @@ class NetBirdPeerLifecycle:
         if not missing or not self._coordinator.last_update_success:
             self._invalidate()
             return missing
+        if self._topology.initial_refresh_pending:
+            # Initial topology is pending. Keep cleanup suspended until its result.
+            self._invalidate()
+            return missing
         snapshot = self._topology.data
         if (
             not self._topology.last_update_success

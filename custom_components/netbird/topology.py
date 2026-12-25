@@ -11,7 +11,7 @@ from typing import override
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .api import (
     NetBirdApiClient,
@@ -26,6 +26,7 @@ from .const import (
     DOMAIN,
     TOPOLOGY_UPDATE_INTERVAL_SECONDS,
 )
+from .coordinator import NetBirdCoordinator
 from .models import NetBirdNetwork, NetBirdPeer, NetBirdResource, NetBirdRouter
 from .routing import NetBirdRoutingHealth, routing_health
 
@@ -70,7 +71,7 @@ def consistent_section[T: (NetBirdResource, NetBirdRouter)](
     return items
 
 
-class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot]):
+class NetBirdTopologyCoordinator(NetBirdCoordinator[NetBirdTopologySnapshot]):
     """Poll current Networks without affecting peer monitoring."""
 
     def __init__(
@@ -85,6 +86,7 @@ class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot])
             always_update=False,
         )
         self._client = client
+        self.initial_refresh_pending = True
         self._indexed_snapshot: NetBirdTopologySnapshot | None = None
         self._networks: dict[str, NetBirdNetworkTopology] = {}
         self._resources: dict[tuple[str, str], NetBirdResource] = {}
@@ -149,13 +151,15 @@ class NetBirdTopologyCoordinator(DataUpdateCoordinator[NetBirdTopologySnapshot])
     @callback
     @override
     def _async_refresh_finished(self) -> None:
-        if not self.last_update_success or self.data is None:
-            return
-        for update_callback in tuple(self._successful_refresh_listeners):
-            update_callback(self.data)
+        try:
+            if self.last_update_success and self.data is not None:
+                for update_callback in tuple(self._successful_refresh_listeners):
+                    update_callback(self.data)
+        finally:
+            self.initial_refresh_pending = False
 
     @override
-    async def _async_update_data(self) -> NetBirdTopologySnapshot:
+    async def _async_fetch_data(self) -> NetBirdTopologySnapshot:
         try:
             networks = await self._client.async_get_networks()
         except NetBirdAuthenticationError:

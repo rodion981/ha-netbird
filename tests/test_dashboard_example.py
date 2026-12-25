@@ -190,7 +190,7 @@ async def test_dashboard_populated_sections_are_compact_and_operational(
         )
         entry.add_to_hass(hass)
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
 
     rendered = "\n".join(
         Template(content, hass).async_render(parse_result=False)

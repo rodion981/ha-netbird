@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.3.0-rc.2] - 2026-12-25
+
+### Fixed
+
+- Honor a shared `Retry-After` cooldown per NetBird API origin and PAT across scheduled polls, manual refreshes, and setup retries.
+- Cancel and drain pending refresh requests during unload and reload.
+- Load peer entities before the first topology poll completes while preserving the request budget.
+- Avoid repeated audit history gap warnings for an unchanged window with older IDs outside the local checkpoint.
+
 ## [1.3.0-rc.1] - 2026-12-25
 
 ### Added
@@ -194,6 +203,7 @@ Peer Security & Network Health. This release candidate requires Home Assistant 2
 - Requests use Home Assistant's shared async HTTP session and a 10-second timeout.
 - Logs and diagnostics exclude tokens, raw API responses, private addresses, and peer identities.
 
+[1.3.0-rc.2]: https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.2
 [1.3.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1
 [1.2.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.2.0-rc.1
 [1.1.0-rc.2]: https://github.com/rodion981/ha-netbird/releases/tag/v1.1.0-rc.2

@@ -49,7 +49,9 @@ async def async_get_config_entry_diagnostics(
         },
         "topology": {
             "last_update_success": (
-                topology.last_update_success if topology is not None else False
+                topology is not None
+                and topology_snapshot is not None
+                and topology.last_update_success
             ),
             "error_class": (
                 type(topology_error).__name__ if topology_error is not None else None

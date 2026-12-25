@@ -378,7 +378,7 @@ async def test_stale_peer_cleanup_threshold_failure_and_reappearance(
     cloud_client.async_get_peers.side_effect = None
     old_coordinator = coordinator
     assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert not old_coordinator._successful_refresh_listeners
     coordinator = entry.runtime_data.coordinator
     _confirm(entry)

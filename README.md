@@ -1,10 +1,10 @@
 <!-- ha-marketplace:exclude-start -->
-<!-- netbird-doc-contract: {"release":"1.3.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version","/api/events/audit"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.3.0-rc.2","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version","/api/events/audit"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 # NetBird HA Monitor
 
 <img align="right" src="custom_components/netbird/brand/icon.png" width="56" alt="NetBird">
 
-[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.3.0-rc.1 notes](docs/releases/v1.3.0-rc.1.md) · [MIT](LICENSE)
+[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.3.0-rc.2 notes](docs/releases/v1.3.0-rc.2.md) · [MIT](LICENSE)
 <!-- ha-marketplace:exclude-end -->
 
 **English** · [Українською](https://github.com/rodion981/ha-netbird/blob/main/README.uk.md)
@@ -100,7 +100,7 @@ Each selected map adds one GET per 15 minutes with at most two requests running 
 
 ## Audit Events
 
-The [`v1.3.0-rc.1` candidate](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1) adds **Monitor audit events** under the account's **Configure** dialog. It starts disabled. Enable it with a service-user PAT permitted to read Events. The integration performs one background GET after loading and one GET every 15 minutes while polling is enabled. Permission or endpoint failures leave the core monitoring available.
+The [`v1.3.0-rc.2` candidate](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.2) adds **Monitor audit events** under the account's **Configure** dialog. It starts disabled. Enable it with a service-user PAT permitted to read Events. The integration performs one background GET after loading and one GET every 15 minutes while polling is enabled. Permission or endpoint failures leave the core monitoring available.
 
 The first successful collection establishes a silent baseline. The account's **Audit event** entity publishes selected peer enrollment, deletion, login expiry and approval events, plus policy and network changes. Each event contains the allowlisted NetBird activity code, event ID and source timestamp. Actor data, target identifiers, descriptions and metadata are discarded. Home Assistant Recorder can retain the published fields.
 
@@ -133,7 +133,7 @@ Device pages link to NetBird Cloud or the dashboard origin you provided. Self-ho
 
 - **401 or expired token.** Reauthenticate with a PAT for the same account. For planned rotation, use **Reconfigure**, confirm that data refreshes and then revoke the old token. Reconfigure also updates self-hosted addresses and the CA bundle.
 - **403 or 404.** Check permissions for the requested data or verify the API origin and endpoints. Neither status alone indicates an expired PAT.
-- **429.** Wait before trying again. During scheduled polling, a valid `Retry-After` delays the affected coordinator by at least its normal interval and at most 24 hours. A nested 429 stops the topology batch.
+- **429.** A `Retry-After` cooldown applies to requests using the same API origin and PAT, including scheduled polls, manual refreshes and setup retries. The shared cooldown uses a 60-second minimum and a 24-hour maximum. A nested 429 stops the topology batch.
 - **Connection, TLS or server error.** Check DNS from Home Assistant, the certificate chain and server availability. Polling resumes automatically after temporary failures.
 - **Unexpected results.** Download diagnostics from the integration entry. [Report an issue](https://github.com/rodion981/ha-netbird/issues) with your versions and steps to reproduce. Never share credentials, private URLs or raw responses.
 
@@ -145,7 +145,7 @@ To remove an account, delete its entry in **Settings → Devices & services**. R
 
 ## Upgrade or uninstall
 
-Back up Home Assistant before upgrading. To try this release candidate, select [`v1.3.0-rc.1`](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1) explicitly in HACS. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
+Back up Home Assistant before upgrading. To try this release candidate, select [`v1.3.0-rc.2`](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.2) explicitly in HACS. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
 
 After removing all accounts, uninstall the project from Marketplace or HACS. For manual installations, remove only `custom_components/netbird` and restart.
 

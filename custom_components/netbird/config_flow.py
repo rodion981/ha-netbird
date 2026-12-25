@@ -51,7 +51,7 @@ from .deployment import (
 from .models import NetBirdSnapshot
 from .options import NetBirdOptionsFlow
 from .topology import consistent_section
-from .transport import async_netbird_session
+from .transport import async_get_rate_limits, async_netbird_session
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -107,6 +107,7 @@ class NetBirdConfigFlow(ConfigFlow, domain=DOMAIN):
                     token,
                     base_url=deployment.api_url,
                     ssl_context=deployment.ssl_context,
+                    rate_limits=async_get_rate_limits(self.hass),
                 )
                 snapshot = await client.async_get_snapshot()
                 if full_contract:

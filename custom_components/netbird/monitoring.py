@@ -23,7 +23,7 @@ from .api import (
     NetBirdUpdateError,
 )
 from .const import API_TIMEOUT_SECONDS, DOMAIN
-from .coordinator import NetBirdRefreshError
+from .coordinator import NetBirdCoordinator, NetBirdRefreshError
 from .models import NetBirdAccount, NetBirdAccountSettings, NetBirdManagementVersion
 from .options import MonitoringOptions
 
@@ -41,8 +41,8 @@ _MAP_CONCURRENCY = 2
 _SETTINGS_MAX_AGE = timedelta(seconds=SETTINGS_INTERVAL + API_TIMEOUT_SECONDS + 1)
 
 
-class NetBirdMonitorCoordinator[SnapshotT](DataUpdateCoordinator[SnapshotT]):
-    """Own an optional poll and cancel its in-flight request before unload."""
+class NetBirdMonitorCoordinator[SnapshotT](NetBirdCoordinator[SnapshotT]):
+    """Normalize the outcome of an optional poll."""
 
     def __init__(
         self,
@@ -62,19 +62,14 @@ class NetBirdMonitorCoordinator[SnapshotT](DataUpdateCoordinator[SnapshotT]):
         )
         self._interval = interval
         self._fetch = fetch
-        self._active_request: asyncio.Task[SnapshotT] | None = None
         self._retry_at = 0.0
 
     @override
-    async def _async_update_data(self) -> SnapshotT:
-        remaining = self._retry_at - self.hass.loop.time()
-        if remaining > 0:
-            # HA rounds down the loop time when scheduling the next refresh.
+    async def _async_fetch_data(self) -> SnapshotT:
+        if (remaining := self._retry_at - self.hass.loop.time()) > 0:
             raise NetBirdRefreshError("cannot_connect", retry_after=remaining + 1)
-
-        self._active_request = asyncio.create_task(self._fetch())
         try:
-            return await self._active_request
+            return await self._fetch()
         except NetBirdAuthenticationError:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -85,21 +80,14 @@ class NetBirdMonitorCoordinator[SnapshotT](DataUpdateCoordinator[SnapshotT]):
             raise NetBirdRefreshError("invalid_response") from None
         except NetBirdRateLimitError as err:
             delay = err.retry_delay(self._interval)
+            if err.from_cooldown:
+                raise NetBirdRefreshError("cannot_connect", retry_after=delay) from None
             self._retry_at = self.hass.loop.time() + delay
             raise NetBirdRefreshError("cannot_connect", retry_after=delay + 1) from None
         except NetBirdUpdateError:
             raise NetBirdRefreshError("cannot_connect") from None
         except Exception:
             raise NetBirdRefreshError("unknown") from None
-        finally:
-            self._active_request = None
-
-    @override
-    async def async_shutdown(self) -> None:
-        await super().async_shutdown()
-        if self._active_request is not None:
-            self._active_request.cancel()
-            await asyncio.gather(self._active_request, return_exceptions=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,7 +204,7 @@ class NetBirdMonitoring:
             )
             for peer_id in self.options.peer_ids
         }
-        self._pollers: list[DataUpdateCoordinator[Any]] = list(self.maps.values())
+        self._pollers: list[NetBirdCoordinator[Any]] = list(self.maps.values())
         if self.management is not None:
             self._pollers.append(self.management)
 
@@ -242,11 +230,11 @@ class NetBirdMonitoring:
                 hass, poller.async_refresh(), poller.name
             )
 
-    async def async_shutdown(self) -> None:
-        """Stop optional requests before the entry releases its HTTP session."""
-        await asyncio.gather(*(poller.async_shutdown() for poller in self._pollers))
-        if self.settings is not None:
-            await self.settings.async_shutdown()
+    @property
+    def coordinators(self) -> tuple[NetBirdCoordinator[Any], ...]:
+        """Return the optional coordinators owned by the entry."""
+        settings = (self.settings,) if self.settings is not None else ()
+        return (*self._pollers, *settings)
 
 
 @callback

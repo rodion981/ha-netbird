@@ -309,9 +309,11 @@ class NetBirdCollectionHealthBinarySensor(BinarySensorEntity):
 
     @property
     @override
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         peer_failed, topology_failed, incomplete, visibility = self._status()
-        return peer_failed or topology_failed or bool(incomplete) or visibility
+        if peer_failed or topology_failed or incomplete or visibility:
+            return True
+        return False if incomplete is not None else None
 
     @property
     @override

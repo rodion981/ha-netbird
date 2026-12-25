@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -32,7 +34,7 @@ from .const import (
     DEPLOYMENT_CLOUD,
     DOMAIN,
 )
-from .coordinator import NetBirdPeerCoordinator
+from .coordinator import NetBirdCoordinator, NetBirdPeerCoordinator
 from .deployment import (
     NetBirdDeploymentError,
     NetBirdResolutionError,
@@ -43,7 +45,7 @@ from .models import NetBirdAccount
 from .monitoring import NetBirdMonitorCoordinator, NetBirdMonitoring
 from .topology import NetBirdTopologyCoordinator
 from .topology_lifecycle import async_setup_topology_lifecycle
-from .transport import async_get_netbird_session
+from .transport import async_get_netbird_session, async_get_rate_limits
 
 PLATFORMS = (Platform.BINARY_SENSOR, Platform.SENSOR)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -133,6 +135,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
         token,
         base_url=deployment.api_url,
         ssl_context=deployment.ssl_context,
+        rate_limits=async_get_rate_limits(hass),
     )
     try:
         account = await client.async_get_account()
@@ -164,7 +167,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
     coordinator = NetBirdPeerCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     topology_coordinator = NetBirdTopologyCoordinator(hass, entry, client)
-    await topology_coordinator.async_refresh()
     peer_lifecycle = NetBirdPeerLifecycle(
         hass, entry, coordinator, topology_coordinator, account.id
     )
@@ -192,6 +194,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
     await hass.config_entries.async_forward_entry_setups(entry, _platforms(entry))
     peer_lifecycle.async_start()
     async_setup_topology_lifecycle(hass, entry)
+    entry.async_create_background_task(
+        hass, topology_coordinator.async_refresh(), "NetBird initial topology refresh"
+    )
     monitoring.async_start(hass, entry)
     if audit is not None:
         monitoring.async_start_poller(hass, entry, audit)
@@ -200,12 +205,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> b
 
 async def async_unload_entry(hass: HomeAssistant, entry: NetBirdConfigEntry) -> bool:
     """Unload platforms and their coordinator listeners."""
-    monitoring = entry.runtime_data.monitoring
+    runtime = entry.runtime_data
+    coordinators: list[NetBirdCoordinator[Any]] = [
+        runtime.coordinator,
+        runtime.topology_coordinator,
+        *runtime.monitoring.coordinators,
+    ]
+    if runtime.audit is not None:
+        coordinators.append(runtime.audit)
+    active_requests = [
+        request for item in coordinators if (request := item.async_cancel_request())
+    ]
+    await asyncio.gather(*active_requests, return_exceptions=True)
     if not await hass.config_entries.async_unload_platforms(entry, _platforms(entry)):
         return False
-    if entry.runtime_data.audit is not None:
-        await entry.runtime_data.audit.async_shutdown()
-    await monitoring.async_shutdown()
+    await asyncio.gather(*(item.async_shutdown() for item in coordinators))
     return True
 
 

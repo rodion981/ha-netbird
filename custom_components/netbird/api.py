@@ -7,10 +7,13 @@ import json
 import math
 import re
 import ssl
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from hashlib import sha256
+from time import monotonic
 from typing import Any, Final
+from weakref import WeakValueDictionary
 
 from aiohttp import (
     ClientConnectorCertificateError,
@@ -19,8 +22,14 @@ from aiohttp import (
     ClientSession,
     ClientTimeout,
 )
+from yarl import URL
 
-from .const import API_BASE_URL, API_TIMEOUT_SECONDS
+from .const import (
+    API_BASE_URL,
+    API_TIMEOUT_SECONDS,
+    PEER_UPDATE_INTERVAL_SECONDS,
+    TOPOLOGY_REQUEST_CONCURRENCY,
+)
 from .deployment import NetBirdBlockedAddressError
 from .models import (
     AUDIT_EVENT_CODES,
@@ -88,12 +97,23 @@ class NetBirdRedirectError(NetBirdResponseError):
 class NetBirdRateLimitError(NetBirdResponseError):
     """The NetBird API rate limit was reached."""
 
-    def __init__(self, retry_after: str | None) -> None:
+    def __init__(
+        self, retry_after: str | None, *, remaining: float | None = None
+    ) -> None:
         super().__init__(429)
         self.retry_after = retry_after
+        self._remaining = remaining
+
+    @property
+    def from_cooldown(self) -> bool:
+        """Distinguish a locally deferred request from an HTTP response."""
+        return self._remaining is not None
 
     def retry_delay(self, minimum: int) -> float:
-        """Honor valid delta-seconds/HTTP dates without shortening normal polling."""
+        """Schedule after the shared deadline or the usual interval on HTTP 429."""
+        if self._remaining is not None:
+            # HA rounds down the scheduled loop time.
+            return self._remaining + 1
         value = (self.retry_after or "").strip()
         try:
             if value.isascii() and value.isdecimal():
@@ -142,6 +162,39 @@ class NetBirdSchemaError(NetBirdDataError):
     """The NetBird API response did not match the usable schema."""
 
 
+class NetBirdRateLimits:
+    """Keep one cooldown per API origin and PAT across client lifetimes."""
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self._clock = clock
+        self._deadlines: dict[tuple[str, bytes], float] = {}
+        self._slots: WeakValueDictionary[tuple[str, bytes], asyncio.Semaphore] = (
+            WeakValueDictionary()
+        )
+
+    def request_slots(self, key: tuple[str, bytes]) -> asyncio.Semaphore:
+        if (slots := self._slots.get(key)) is None:
+            slots = self._slots[key] = asyncio.Semaphore(TOPOLOGY_REQUEST_CONCURRENCY)
+        return slots
+
+    def check(self, key: tuple[str, bytes]) -> None:
+        if (deadline := self._deadlines.get(key)) is None:
+            return
+        if (remaining := deadline - self._clock()) > 0:
+            raise NetBirdRateLimitError(None, remaining=remaining)
+        self._deadlines.pop(key)
+
+    def record(self, key: tuple[str, bytes], error: NetBirdRateLimitError) -> None:
+        now = self._clock()
+        self._deadlines = {
+            item: deadline
+            for item, deadline in self._deadlines.items()
+            if deadline > now
+        }
+        delay = error.retry_delay(PEER_UPDATE_INTERVAL_SECONDS)
+        self._deadlines[key] = max(self._deadlines.get(key, now), now + delay)
+
+
 class NetBirdApiClient:
     """Read-only async client for NetBird Cloud or a self-hosted server."""
 
@@ -152,12 +205,19 @@ class NetBirdApiClient:
         *,
         base_url: str = API_BASE_URL,
         ssl_context: ssl.SSLContext | None = None,
+        rate_limits: NetBirdRateLimits | None = None,
     ) -> None:
         """Initialize the client with Home Assistant's aiohttp session."""
         self._session = session
         self._token = token
         self._base_url = base_url
         self._ssl_context = ssl_context
+        self._rate_limits = rate_limits or NetBirdRateLimits(monotonic)
+        self._rate_limit_key = (
+            str(URL(base_url).origin()),
+            sha256(token.encode(errors="surrogatepass")).digest(),
+        )
+        self._request_slots = self._rate_limits.request_slots(self._rate_limit_key)
 
     async def async_get_account(self) -> NetBirdAccount:
         """Return the single account available to the PAT."""
@@ -296,6 +356,21 @@ class NetBirdApiClient:
         )
 
     async def _async_get_json(self, path: str) -> Any:
+        """Apply the shared PAT cooldown at the last boundary before HTTP."""
+        self._rate_limits.check(self._rate_limit_key)
+        try:
+            async with asyncio.timeout(API_TIMEOUT_SECONDS), self._request_slots:
+                # A response can set the cooldown while this request waits for a slot.
+                self._rate_limits.check(self._rate_limit_key)
+                try:
+                    return await self._async_request_json(path)
+                except NetBirdRateLimitError as error:
+                    self._rate_limits.record(self._rate_limit_key, error)
+                    raise
+        except TimeoutError as error:
+            raise NetBirdTimeoutError("NetBird API request timed out") from error
+
+    async def _async_request_json(self, path: str) -> Any:
         """Request JSON and map all failures to integration-safe exceptions."""
         if (
             not self._token

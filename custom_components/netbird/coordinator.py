@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from abc import abstractmethod
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import override
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -44,7 +46,56 @@ class NetBirdRefreshError(UpdateFailed):
         self.translation_key = reason
 
 
-class NetBirdPeerCoordinator(DataUpdateCoordinator[tuple[NetBirdPeer, ...]]):
+class NetBirdCoordinator[SnapshotT](DataUpdateCoordinator[SnapshotT]):
+    """Own requests equally for scheduled and manually requested refreshes."""
+
+    _active_request: asyncio.Task[SnapshotT] | None = None
+
+    def _unloading(self) -> bool:
+        return self._shutdown_requested or (
+            self.config_entry is not None
+            and self.config_entry.state is ConfigEntryState.UNLOAD_IN_PROGRESS
+        )
+
+    @override
+    async def _async_update_data(self) -> SnapshotT:
+        if self._unloading():
+            raise asyncio.CancelledError
+
+        request = self._active_request = asyncio.create_task(self._async_fetch_data())
+        try:
+            result = await request
+        except Exception:
+            if self._unloading():
+                raise asyncio.CancelledError from None
+            raise
+        finally:
+            self._active_request = None
+        if self._unloading():
+            raise asyncio.CancelledError
+        return result
+
+    @abstractmethod
+    async def _async_fetch_data(self) -> SnapshotT:
+        """Fetch and normalize one coordinator snapshot."""
+
+    @override
+    async def async_shutdown(self) -> None:
+        await super().async_shutdown()
+        if (request := self.async_cancel_request()) is not None:
+            await asyncio.gather(request, return_exceptions=True)
+
+    @callback
+    def async_cancel_request(self) -> asyncio.Task[SnapshotT] | None:
+        """Cancel an active fetch immediately and return the task for draining."""
+        if (request := self._active_request) is None or request.done():
+            return None
+        if not request.cancelling():
+            request.cancel()
+        return request
+
+
+class NetBirdPeerCoordinator(NetBirdCoordinator[tuple[NetBirdPeer, ...]]):
     """Fetch one authoritative peer list for all consumers of an entry."""
 
     def __init__(
@@ -93,7 +144,7 @@ class NetBirdPeerCoordinator(DataUpdateCoordinator[tuple[NetBirdPeer, ...]]):
             update_callback(self.data)
 
     @override
-    async def _async_update_data(self) -> tuple[NetBirdPeer, ...]:
+    async def _async_fetch_data(self) -> tuple[NetBirdPeer, ...]:
         """Fetch peers and map failures without exposing the API payload."""
         try:
             peers = await self._client.async_get_peers()

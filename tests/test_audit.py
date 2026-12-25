@@ -26,6 +26,7 @@ from custom_components.netbird.audit import (
     DELIVERY_LIMIT,
     HISTORY_LIMIT,
     AuditHistory,
+    AuditUpdate,
     create_audit_coordinator,
     reconcile_audit,
 )
@@ -280,24 +281,26 @@ async def test_audit_reload_during_checkpoint_marks_unconfirmed_delivery(
         audit = entry.runtime_data.audit
         assert audit is not None
         event_id = _entity_id(hass, "event", "audit_events")
-        original_shutdown = audit.async_shutdown
+        original_cancel = audit.async_cancel_request
 
-        async def observe_shutdown() -> None:
+        def observe_cancellation() -> asyncio.Task[AuditUpdate] | None:
             unloading.set()
-            await original_shutdown()
+            return original_cancel()
 
         window.append(_payload("interrupted"))
         with (
             patch.object(Store, "async_save", slow_save),
-            patch.object(audit, "async_shutdown", observe_shutdown),
+            patch.object(audit, "async_cancel_request", observe_cancellation),
         ):
             refresh = hass.async_create_task(audit.async_refresh())
             await asyncio.wait_for(saving.wait(), timeout=5)
             reload = hass.async_create_task(
                 hass.config_entries.async_reload(entry.entry_id)
             )
-            await asyncio.wait_for(unloading.wait(), timeout=5)
-            release_write.set()
+            try:
+                await asyncio.wait_for(unloading.wait(), timeout=5)
+            finally:
+                release_write.set()
             assert await reload
             await asyncio.gather(refresh, return_exceptions=True)
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -361,7 +364,36 @@ def test_audit_caps_history_and_delivery() -> None:
     assert update.gap_reason == "delivery_limit"
     _, unchanged = reconcile_audit(history, batch)
     assert not unchanged.events
-    assert unchanged.gap_reason == "history_limit"
+    assert unchanged.gap_reason is None
+
+
+def test_audit_oversized_unchanged_window_recovers_after_restart() -> None:
+    records = tuple(_record(f"event-{index:04}") for index in range(HISTORY_LIMIT + 1))
+    history, _ = reconcile_audit(None, records)
+    restored = AuditHistory.from_storage(history.as_storage())
+    history, unchanged = reconcile_audit(restored, tuple(reversed(records)))
+    assert not unchanged.events
+    assert unchanged.gap_reason is None
+    history, changed = reconcile_audit(history, (*records, _record("new")))
+    assert not changed.events
+    assert changed.gap_reason == "history_limit"
+    _, unchanged = reconcile_audit(history, (*records, _record("new")))
+    assert unchanged.gap_reason is None
+
+
+@pytest.mark.parametrize("fingerprint", [None, "invalid"])
+def test_audit_checkpoint_without_valid_fingerprint(fingerprint: str | None) -> None:
+    history, _ = reconcile_audit(None, (_record("anchor"),))
+    stored = history.as_storage()
+    if fingerprint is None:
+        del stored["window_fingerprint"]
+    else:
+        stored["window_fingerprint"] = fingerprint
+    restored = AuditHistory.from_storage(stored)
+    assert restored is not None
+    assert restored.seen == history.seen
+    _, update = reconcile_audit(restored, (_record("anchor"), _record("new")))
+    assert update.events == (_record("new"),)
 
 
 def test_audit_saturated_window_after_empty_baseline_is_silent() -> None:

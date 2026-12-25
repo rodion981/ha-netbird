@@ -161,7 +161,7 @@ async def test_diagnostics_allowlist_and_failure_privacy(hass: HomeAssistant) ->
         client.async_get_network_resources = AsyncMock(return_value=())
         client.async_get_network_routers = AsyncMock(return_value=())
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
         coordinator = entry.runtime_data.coordinator
 
         requests_before = client.async_get_peers.await_count

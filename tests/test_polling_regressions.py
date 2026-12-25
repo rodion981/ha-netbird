@@ -11,6 +11,8 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import entity_registry as er
@@ -24,6 +26,7 @@ from custom_components.netbird.api import (
     NetBirdApiClient,
     NetBirdAuthenticationError,
     NetBirdRateLimitError,
+    NetBirdRateLimits,
     NetBirdSchemaError,
     NetBirdTransportError,
 )
@@ -40,11 +43,14 @@ from custom_components.netbird.const import (
     DEPLOYMENT_CLOUD,
     DEPLOYMENT_SELF_HOSTED,
     DOMAIN,
+    TOPOLOGY_REQUEST_CONCURRENCY,
 )
 from custom_components.netbird.coordinator import NetBirdPeerCoordinator
 from custom_components.netbird.deployment import NetBirdResolutionError
+from custom_components.netbird.diagnostics import async_get_config_entry_diagnostics
 from custom_components.netbird.models import NetBirdNetwork
 from custom_components.netbird.topology import NetBirdTopologyCoordinator
+from custom_components.netbird.transport import async_get_rate_limits
 
 
 @pytest.mark.parametrize(
@@ -123,7 +129,7 @@ async def test_setup_reload_and_five_minute_polling_budget(
         side_effect=get_json,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
         assert Counter(requests) == expected_setup
 
         registry = er.async_get(hass)
@@ -137,7 +143,7 @@ async def test_setup_reload_and_five_minute_polling_budget(
 
         requests.clear()
         assert await hass.config_entries.async_reload(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
         assert Counter(requests) == expected_setup
         assert (
             registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
@@ -151,11 +157,275 @@ async def test_setup_reload_and_five_minute_polling_budget(
         for _ in range(5):
             freezer.tick(timedelta(seconds=60))
             async_fire_time_changed(hass, datetime.now(UTC))
-            await hass.async_block_till_done()
+            await hass.async_block_till_done(wait_background_tasks=True)
         expected_window = expected_setup.copy()
         del expected_window["/api/accounts"]
         expected_window["/api/peers"] = 5
         assert Counter(requests) == expected_window
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def _add_cloud_entry(hass: HomeAssistant, **options: Any) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_ACCOUNT_ID: "regression-account", CONF_API_TOKEN: "synthetic"},
+        unique_id="regression-account",
+        version=3,
+        options=options,
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+@pytest.mark.parametrize("throttled_path", ["/api/accounts", "/api/peers"])
+async def test_setup_rate_limit_survives_retry(
+    hass: HomeAssistant, freezer: Any, throttled_path: str
+) -> None:
+    entry = _add_cloud_entry(hass)
+    requests: list[str] = []
+    throttled = True
+
+    async def request_json(path: str) -> list[dict[str, str]]:
+        requests.append(path)
+        if path == throttled_path and throttled:
+            raise NetBirdRateLimitError("900")
+        return [{"id": "regression-account"}] if path == "/api/accounts" else []
+
+    with patch.object(
+        NetBirdApiClient, "_async_request_json", side_effect=request_json
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        assert requests[-1] == throttled_path
+        requests.clear()
+        throttled = False
+        freezer.tick(timedelta(seconds=30))
+        async_fire_time_changed(hass, datetime.now(UTC))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        assert not requests
+
+        freezer.tick(timedelta(seconds=871))
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert requests == ["/api/accounts", "/api/peers", "/api/networks"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_pat_cooldown_spans_manual_and_optional_refreshes(
+    hass: HomeAssistant, freezer: Any
+) -> None:
+    entry = _add_cloud_entry(hass, peer_ids=["peer-1"])
+    requests: list[str] = []
+    throttle_peers = False
+
+    async def request_json(path: str) -> list[dict[str, str]]:
+        requests.append(path)
+        if path == "/api/peers":
+            if throttle_peers:
+                raise NetBirdRateLimitError("900")
+            return [{"id": "peer-1"}]
+        return [{"id": "regression-account"}] if path == "/api/accounts" else []
+
+    with patch.object(
+        NetBirdApiClient, "_async_request_json", side_effect=request_json
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        runtime = entry.runtime_data
+        throttle_peers = True
+        requests.clear()
+        await runtime.coordinator.async_refresh()
+        await runtime.coordinator.async_request_refresh()
+        await runtime.topology_coordinator.async_refresh()
+        await runtime.monitoring.maps["peer-1"].async_refresh()
+        assert requests == ["/api/peers"]
+
+        for token, origin in (
+            ("different-pat", "https://api.netbird.io"),
+            ("synthetic", "https://different.example"),
+        ):
+            other = NetBirdApiClient(
+                AsyncMock(),
+                token,
+                base_url=origin,
+                rate_limits=async_get_rate_limits(hass),
+            )
+            assert (await other.async_get_account()).id == "regression-account"
+
+        throttle_peers = False
+        freezer.tick(timedelta(seconds=901))
+        await runtime.coordinator.async_refresh()
+        assert runtime.coordinator.last_update_success
+        assert requests == [
+            "/api/peers",
+            "/api/accounts",
+            "/api/accounts",
+            "/api/peers",
+        ]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_queued_request_rechecks_cooldown_for_same_canonical_origin() -> None:
+    requests: list[str] = []
+    full = asyncio.Event()
+    release = asyncio.Event()
+    limits = NetBirdRateLimits(asyncio.get_running_loop().time)
+    first = NetBirdApiClient(
+        AsyncMock(), "synthetic", base_url="https://[fd00::123]", rate_limits=limits
+    )
+    second = NetBirdApiClient(
+        AsyncMock(),
+        "synthetic",
+        base_url="https://[fd00:0:0:0:0:0:0:123]:443",
+        rate_limits=limits,
+    )
+
+    async def request_json(path: str) -> list[dict[str, str]]:
+        requests.append(path)
+        if len(requests) == TOPOLOGY_REQUEST_CONCURRENCY:
+            full.set()
+        if path == "/api/accounts":
+            return [{"id": "regression-account"}]
+        await release.wait()
+        if path.endswith("/network-0/resources"):
+            raise NetBirdRateLimitError("900")
+        return []
+
+    with patch.object(
+        NetBirdApiClient, "_async_request_json", side_effect=request_json
+    ):
+        tasks = [
+            asyncio.create_task(first.async_get_network_resources(f"network-{i}"))
+            for i in range(TOPOLOGY_REQUEST_CONCURRENCY)
+        ]
+        try:
+            await asyncio.wait_for(full.wait(), 3)
+            queued = asyncio.create_task(second.async_get_account())
+            await asyncio.sleep(0)
+            assert not queued.done()
+        finally:
+            release.set()
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+        assert isinstance(results[0], NetBirdRateLimitError)
+        with pytest.raises(NetBirdRateLimitError) as error:
+            await asyncio.wait_for(queued, 3)
+        assert error.value.from_cooldown
+        assert len(requests) == TOPOLOGY_REQUEST_CONCURRENCY
+
+
+@pytest.mark.parametrize("reload", [False, True])
+async def test_unload_drains_manual_topology_batch_and_pending_refresh(
+    hass: HomeAssistant, freezer: Any, reload: bool
+) -> None:
+    entry = _add_cloud_entry(hass)
+    wave_started = asyncio.Event()
+    hold_sections = asyncio.Event()
+    section_requests: list[str] = []
+    cancelled: list[str] = []
+    network_requests = 0
+
+    async def request_json(path: str) -> list[dict[str, str]]:
+        nonlocal network_requests
+        if path == "/api/accounts":
+            return [{"id": "regression-account"}]
+        if path == "/api/peers":
+            return [{"id": "peer-1"}]
+        if path == "/api/networks":
+            network_requests += 1
+            return (
+                [{"id": f"network-{i}", "name": f"Network {i}"} for i in range(4)]
+                if network_requests == 2
+                else []
+            )
+        section_requests.append(path)
+        if len(section_requests) == 6:
+            wave_started.set()
+        try:
+            await hold_sections.wait()
+        except asyncio.CancelledError:
+            cancelled.append(path)
+            raise
+        return []
+
+    with patch.object(
+        NetBirdApiClient, "_async_request_json", side_effect=request_json
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        old = entry.runtime_data.topology_coordinator
+        refresh = asyncio.create_task(old.async_request_refresh())
+        try:
+            await asyncio.wait_for(wave_started.wait(), 3)
+            await old.async_request_refresh()
+            action = (
+                hass.config_entries.async_reload
+                if reload
+                else hass.config_entries.async_unload
+            )
+            assert await asyncio.wait_for(action(entry.entry_id), 10)
+            await asyncio.wait_for(refresh, 3)
+        finally:
+            hold_sections.set()
+        assert Counter(section_requests) == Counter(cancelled)
+        assert len(cancelled) == 6
+        assert not old.data.networks
+        await hass.async_block_till_done(wait_background_tasks=True)
+        freezer.tick(timedelta(seconds=11))
+        async_fire_time_changed(hass, datetime.now(UTC))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert network_requests == (3 if reload else 2)
+        if reload:
+            assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_initial_topology_does_not_delay_peer_entities(
+    hass: HomeAssistant,
+) -> None:
+    entry = _add_cloud_entry(hass)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def request_json(path: str) -> list[dict[str, str]]:
+        if path == "/api/accounts":
+            return [{"id": "regression-account"}]
+        if path == "/api/peers":
+            return [{"id": "peer-1"}]
+        if path == "/api/networks":
+            return [{"id": "network-1", "name": "Network"}]
+        started.set()
+        await release.wait()
+        return []
+
+    with patch.object(
+        NetBirdApiClient, "_async_request_json", side_effect=request_json
+    ):
+        setup = asyncio.create_task(hass.config_entries.async_setup(entry.entry_id))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            assert await asyncio.wait_for(asyncio.shield(setup), 3)
+            entity_id = er.async_get(hass).async_get_entity_id(
+                "binary_sensor", DOMAIN, "regression-account:peer-1:connected"
+            )
+            assert entity_id is not None
+            assert hass.states.get(entity_id) is not None
+            initial = entry.runtime_data.topology_coordinator.data
+            assert initial is None
+            health_id = er.async_get(hass).async_get_entity_id(
+                "binary_sensor", DOMAIN, "regression-account:collection_problem"
+            )
+            assert health_id is not None
+            health = hass.states.get(health_id)
+            assert health is not None
+            assert health.state == STATE_UNKNOWN
+            diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+            assert not diagnostics["topology"]["last_update_success"]
+        finally:
+            release.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        snapshot = entry.runtime_data.topology_coordinator.data
+        assert snapshot is not None
+        assert snapshot.networks[0].network.id == "network-1"
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 

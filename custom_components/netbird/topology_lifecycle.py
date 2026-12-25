@@ -73,6 +73,10 @@ class NetBirdTopologyLifecycle:
             for item in snapshot.networks
             for resource in item.resources or ()
         }
+        if self._coordinator.initial_refresh_pending:
+            self._known_network_ids.update(present_networks)
+            self._known_resources.update(present_resources)
+            return
         for network_id in present_networks:
             self._network_missing.pop(network_id, None)
         for identity in present_resources:

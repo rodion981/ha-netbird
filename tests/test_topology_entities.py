@@ -60,7 +60,7 @@ async def _setup(hass: HomeAssistant) -> MockConfigEntry:
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     return entry
 
 
@@ -439,7 +439,7 @@ async def test_reload_preserves_retained_resource_entities(
 
     old_topology = entry.runtime_data.topology_coordinator
     assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
     assert entry.runtime_data.topology_coordinator is not old_topology
     assert registry.async_get(address_id) is not None
@@ -512,7 +512,7 @@ async def test_peer_cleanup_preserves_active_topology(
     entry = await _setup(hass)
     if reload_entry:
         assert await hass.config_entries.async_reload(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
     registry = er.async_get(hass)
     before = {
         entity.unique_id: entity.entity_id
