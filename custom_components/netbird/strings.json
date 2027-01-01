@@ -69,6 +69,7 @@
   "exceptions": {
     "invalid_auth": {"message": "NetBird authentication failed. Update the personal access token."},
     "insufficient_permissions": {"message": "The NetBird token lacks permission to read the account or peers."},
+    "endpoint_unavailable": {"message": "The NetBird endpoint is unavailable for this connection."},
     "cannot_connect": {"message": "The NetBird API is currently unreachable. Setup will retry."},
     "invalid_response": {"message": "The NetBird API returned an invalid account or peer response. Setup will retry."},
     "unknown": {"message": "An unexpected NetBird API error occurred. Setup will retry."}
@@ -106,6 +107,7 @@
           "sso_deadlines": "Estimate SSO deadlines",
           "client_comparison": "Compare clients with the account's pinned version",
           "audit_events": "Monitor audit events",
+          "reverse_proxy": "Reverse Proxy monitoring",
           "management_version": "Monitor the self-hosted Management version",
           "peer_ids": "Peers for visible map monitoring (up to five)"
         }
@@ -170,7 +172,12 @@
       "estimated_sso_login_deadline": {"name": "Estimated SSO login deadline"},
       "estimated_sso_inactivity_deadline": {"name": "Estimated SSO inactivity deadline"},
       "pinned_client_version_mismatch_count": {"name": "Peers differing from the pinned client version"},
-      "visible_peer_map_count": {"name": "Visible peer map count"}
+      "visible_peer_map_count": {"name": "Visible peer map count"},
+      "proxy_cluster_count": {"name": "Visible proxy clusters"},
+      "proxy_online_cluster_count": {"name": "Online proxy clusters"},
+      "proxy_connected_count": {"name": "Connected proxies"},
+      "proxy_custom_domain_count": {"name": "Custom proxy domains"},
+      "proxy_unvalidated_domain_count": {"name": "Unverified custom proxy domains"}
     },
     "update": {
       "management_version": {"name": "Management version"}

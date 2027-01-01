@@ -266,7 +266,10 @@ async def test_pat_cooldown_spans_manual_and_optional_refreshes(
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_queued_request_rechecks_cooldown_for_same_canonical_origin() -> None:
+@pytest.mark.parametrize("proxy_domains", [False, True])
+async def test_queued_request_rechecks_cooldown_for_same_canonical_origin(
+    proxy_domains: bool,
+) -> None:
     requests: list[str] = []
     full = asyncio.Event()
     release = asyncio.Event()
@@ -301,7 +304,11 @@ async def test_queued_request_rechecks_cooldown_for_same_canonical_origin() -> N
         ]
         try:
             await asyncio.wait_for(full.wait(), 3)
-            queued = asyncio.create_task(second.async_get_account())
+            queued = asyncio.create_task(
+                second.async_get_proxy_domains()
+                if proxy_domains
+                else second.async_get_account()
+            )
             await asyncio.sleep(0)
             assert not queued.done()
         finally:

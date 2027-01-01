@@ -49,6 +49,7 @@ async def test_options_reload_and_limit_selected_peers(hass: HomeAssistant) -> N
             "sso_deadlines": False,
             "client_comparison": False,
             "audit_events": True,
+            "reverse_proxy": True,
             "peer_ids": [peer.id for peer in peers],
         }
         invalid = await hass.config_entries.options.async_configure(
@@ -70,15 +71,21 @@ async def test_options_reload_and_limit_selected_peers(hass: HomeAssistant) -> N
         assert MonitoringOptions.from_entry(entry).peer_ids == tuple(selected_peers)
         assert MonitoringOptions.from_entry(entry).needs_settings
         assert MonitoringOptions.from_entry(entry).audit_events
+        assert MonitoringOptions.from_entry(entry).reverse_proxy
 
 
 def test_options_ignore_management_on_cloud_and_validate_stored_values() -> None:
     """Old entries default off and invalid stored peer selections fail closed."""
     entry = MockConfigEntry(
         domain=DOMAIN,
-        options={"management_version": True, "peer_ids": ["one", "one"]},
+        options={
+            "management_version": True,
+            "peer_ids": ["one", "one"],
+            "reverse_proxy": "true",
+        },
     )
     assert not MonitoringOptions.from_entry(entry).management_version
+    assert not MonitoringOptions.from_entry(entry).reverse_proxy
     assert MonitoringOptions.from_entry(entry).peer_ids == ()
     entry = MockConfigEntry(
         domain=DOMAIN,

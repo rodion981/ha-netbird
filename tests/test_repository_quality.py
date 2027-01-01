@@ -31,6 +31,8 @@ EXPECTED_ENDPOINTS = (
     "/api/peers/{id}/accessible-peers",
     "/api/instance/version",
     "/api/events/audit",
+    "/api/reverse-proxies/clusters",
+    "/api/reverse-proxies/domains",
 )
 LIVE_CONTRACT_RUN_URL = (
     "https://github.com/rodion981/ha-netbird/actions/runs/36159603786/job/108170984157"

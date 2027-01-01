@@ -32,6 +32,7 @@ from .monitoring_sensor import (
     LOGIN_DEADLINE,
     VISIBLE_MAP_COUNT,
     NetBirdDeadlineSensor,
+    NetBirdProxyCountSensor,
     NetBirdSettingsSensor,
     NetBirdVisiblePeerMapSensor,
 )
@@ -181,6 +182,40 @@ async def async_setup_entry(
     if entry.runtime_data.account.settings is not None:
         async_add_entities([NetBirdSetupSettingsSensor(entry)])
     monitoring = entry.runtime_data.monitoring
+    if (clusters := monitoring.proxy_clusters) is not None:
+        async_add_entities(
+            [
+                NetBirdProxyCountSensor(
+                    entry, clusters, "proxy_cluster_count", lambda data: data.total
+                ),
+                NetBirdProxyCountSensor(
+                    entry,
+                    clusters,
+                    "proxy_online_cluster_count",
+                    lambda data: data.online,
+                ),
+                NetBirdProxyCountSensor(
+                    entry,
+                    clusters,
+                    "proxy_connected_count",
+                    lambda data: data.connected_proxies,
+                ),
+            ]
+        )
+    if (domains := monitoring.proxy_domains) is not None:
+        async_add_entities(
+            [
+                NetBirdProxyCountSensor(
+                    entry, domains, "proxy_custom_domain_count", lambda data: data.total
+                ),
+                NetBirdProxyCountSensor(
+                    entry,
+                    domains,
+                    "proxy_unvalidated_domain_count",
+                    lambda data: data.unvalidated,
+                ),
+            ]
+        )
     settings = monitoring.settings
     if settings is not None:
         if monitoring.options.settings_refresh:

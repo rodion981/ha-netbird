@@ -69,6 +69,7 @@
   "exceptions": {
     "invalid_auth": {"message": "Помилка автентифікації NetBird. Оновіть персональний токен доступу."},
     "insufficient_permissions": {"message": "Токен NetBird не має дозволу на читання облікового запису або пірів."},
+    "endpoint_unavailable": {"message": "Маршрут API NetBird недоступний для цього підключення."},
     "cannot_connect": {"message": "API NetBird наразі недоступний. Налаштування буде повторено."},
     "invalid_response": {"message": "API NetBird повернув недійсну відповідь облікового запису або пірів. Налаштування буде повторено."},
     "unknown": {"message": "Сталася неочікувана помилка API NetBird. Налаштування буде повторено."}
@@ -106,6 +107,7 @@
           "sso_deadlines": "Оцінювати строки дії SSO",
           "client_comparison": "Порівнювати версії клієнтів із закріпленою версією облікового запису",
           "audit_events": "Стежити за подіями аудиту",
+          "reverse_proxy": "Моніторинг Reverse Proxy",
           "management_version": "Стежити за версією власного сервера Management",
           "peer_ids": "Піри для моніторингу видимих карт (до п’яти)"
         }
@@ -170,7 +172,12 @@
       "estimated_sso_login_deadline": {"name": "Орієнтовний строк дії входу SSO"},
       "estimated_sso_inactivity_deadline": {"name": "Орієнтовний строк дії SSO за неактивності"},
       "pinned_client_version_mismatch_count": {"name": "Піри з версією клієнта, відмінною від закріпленої"},
-      "visible_peer_map_count": {"name": "Кількість пірів у видимій карті"}
+      "visible_peer_map_count": {"name": "Кількість пірів у видимій карті"},
+      "proxy_cluster_count": {"name": "Видимі кластери проксі"},
+      "proxy_online_cluster_count": {"name": "Кластери проксі онлайн"},
+      "proxy_connected_count": {"name": "Підключені проксі"},
+      "proxy_custom_domain_count": {"name": "Власні домени проксі"},
+      "proxy_unvalidated_domain_count": {"name": "Непідтверджені власні домени проксі"}
     },
     "update": {
       "management_version": {"name": "Версія Management"}

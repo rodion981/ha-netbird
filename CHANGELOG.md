@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.4.0-rc.1] - 2027-01-01
+
+### Added
+
+- Opt-in Reverse Proxy monitoring on NetBird Cloud and self-hosted Management. The account device shows visible and online clusters, connected proxies, custom domains, and unverified custom domains.
+- Clusters refresh every five minutes and domains every six hours, with one initial background request per list. Monitoring starts disabled and adds no requests until enabled.
+- The integration keeps aggregate counts and distinguishes missing status fields from zero. Missing endpoints or insufficient permissions make the corresponding Reverse Proxy sensors unavailable.
+
 ## [1.3.0-rc.2] - 2026-12-25
 
 ### Fixed
@@ -203,6 +211,7 @@ Peer Security & Network Health. This release candidate requires Home Assistant 2
 - Requests use Home Assistant's shared async HTTP session and a 10-second timeout.
 - Logs and diagnostics exclude tokens, raw API responses, private addresses, and peer identities.
 
+[1.4.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.4.0-rc.1
 [1.3.0-rc.2]: https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.2
 [1.3.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1
 [1.2.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.2.0-rc.1

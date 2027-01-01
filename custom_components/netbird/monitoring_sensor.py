@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import override
@@ -21,6 +22,45 @@ from .monitoring import NetBirdMonitorCoordinator, NetBirdSettingsCoordinator
 LOGIN_DEADLINE = "estimated_sso_login_deadline"
 INACTIVITY_DEADLINE = "estimated_sso_inactivity_deadline"
 VISIBLE_MAP_COUNT = "visible_peer_map_count"
+
+
+class NetBirdProxyCountSensor[SnapshotT](
+    CoordinatorEntity[NetBirdMonitorCoordinator[SnapshotT]], SensorEntity
+):
+    """Expose an aggregate from one Reverse Proxy list."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self,
+        entry: NetBirdConfigEntry,
+        coordinator: NetBirdMonitorCoordinator[SnapshotT],
+        key: str,
+        value: Callable[[SnapshotT], int | None],
+    ) -> None:
+        super().__init__(coordinator)
+        self._value = value
+        self._attr_translation_key = key
+        account_id = entry.runtime_data.account_id
+        self._attr_unique_id = f"{account_id}:{key}"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, account_id)})
+
+    @property
+    @override
+    def capability_attributes(self) -> dict[str, object]:
+        return {"netbird_key": self._attr_translation_key}
+
+    @property
+    @override
+    def available(self) -> bool:
+        return super().available and self.coordinator.data is not None
+
+    @property
+    @override
+    def native_value(self) -> int | None:
+        data = self.coordinator.data
+        return self._value(data) if data is not None else None
 
 
 class NetBirdSettingsSensor(

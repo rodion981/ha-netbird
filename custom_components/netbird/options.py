@@ -20,6 +20,7 @@ SSO_DEADLINES = "sso_deadlines"
 CLIENT_COMPARISON = "client_comparison"
 MANAGEMENT_VERSION = "management_version"
 AUDIT_EVENTS = "audit_events"
+REVERSE_PROXY = "reverse_proxy"
 PEER_IDS = "peer_ids"
 MAX_SELECTED_PEERS = 5
 
@@ -33,6 +34,7 @@ class MonitoringOptions:
     client_comparison: bool = False
     management_version: bool = False
     audit_events: bool = False
+    reverse_proxy: bool = False
     peer_ids: tuple[str, ...] = ()
 
     @classmethod
@@ -56,6 +58,7 @@ class MonitoringOptions:
                 and options.get(MANAGEMENT_VERSION) is True
             ),
             audit_events=options.get(AUDIT_EVENTS) is True,
+            reverse_proxy=options.get(REVERSE_PROXY) is True,
             peer_ids=tuple(selected),
         )
 
@@ -109,6 +112,7 @@ class NetBirdOptionsFlow(OptionsFlowWithReload):
             vol.Required(SSO_DEADLINES, default=current.sso_deadlines): bool,
             vol.Required(CLIENT_COMPARISON, default=current.client_comparison): bool,
             vol.Required(AUDIT_EVENTS, default=current.audit_events): bool,
+            vol.Required(REVERSE_PROXY, default=current.reverse_proxy): bool,
             vol.Optional(
                 PEER_IDS, default=list(current.peer_ids)
             ): selector.SelectSelector(

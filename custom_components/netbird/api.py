@@ -41,6 +41,8 @@ from .models import (
     NetBirdNetwork,
     NetBirdPeer,
     NetBirdPeerLocalFlags,
+    NetBirdProxyClusters,
+    NetBirdProxyDomains,
     NetBirdResource,
     NetBirdRouter,
     NetBirdSnapshot,
@@ -51,6 +53,8 @@ _PEERS_PATH: Final = "/api/peers"
 _NETWORKS_PATH: Final = "/api/networks"
 _INSTANCE_VERSION_PATH: Final = "/api/instance/version"
 _AUDIT_PATH: Final = "/api/events/audit"
+_PROXY_CLUSTERS_PATH: Final = "/api/reverse-proxies/clusters"
+_PROXY_DOMAINS_PATH: Final = "/api/reverse-proxies/domains"
 _MAX_AUDIT_RESPONSE_BYTES: Final = 8 * 1024 * 1024
 _MAX_RESPONSE_BYTES: Final = 32 * 1024 * 1024
 _MAX_RETRY_SECONDS: Final = 24 * 60 * 60
@@ -92,6 +96,10 @@ class NetBirdResponseError(NetBirdUpdateError):
 
 class NetBirdRedirectError(NetBirdResponseError):
     """A redirect was rejected to avoid forwarding a PAT to another origin."""
+
+
+class NetBirdEndpointUnavailableError(NetBirdResponseError):
+    """An optional endpoint is unavailable on this deployment."""
 
 
 class NetBirdRateLimitError(NetBirdResponseError):
@@ -255,6 +263,63 @@ class NetBirdApiClient:
             installed=reported_version(info.get("management_current_version")),
             latest=reported_version(info.get("management_available_version")),
         )
+
+    async def _async_get_proxy_list(self, path: str) -> list[Any]:
+        """Read a proxy list and identify unsupported optional endpoints."""
+        try:
+            payload = await self._async_get_json(path)
+        except NetBirdResponseError as err:
+            if err.status in (404, 501):
+                raise NetBirdEndpointUnavailableError(err.status) from None
+            raise
+        return _require_list(payload, "reverse proxy")
+
+    async def async_get_proxy_clusters(self) -> NetBirdProxyClusters:
+        """Count visible clusters and connected proxies without retaining details."""
+        items = await self._async_get_proxy_list(_PROXY_CLUSTERS_PATH)
+        addresses: set[str] = set()
+        online: int | None = 0
+        connected: int | None = 0
+        for item in items:
+            cluster = _require_mapping(item, "proxy cluster")
+            address = _required_string(cluster, "address", "proxy cluster")
+            if address in addresses:
+                raise NetBirdSchemaError("NetBird proxy cluster address is duplicated")
+            addresses.add(address)
+            reported_online = _reported_bool(cluster.get("online"))
+            reported_connected = _reported_int(cluster.get("connected_proxies"))
+            if reported_online is None:
+                online = None
+            elif online is not None:
+                online += int(reported_online)
+            if reported_connected is None:
+                connected = None
+            elif connected is not None:
+                connected += reported_connected
+        return NetBirdProxyClusters(len(items), online, connected)
+
+    async def async_get_proxy_domains(self) -> NetBirdProxyDomains:
+        """Count custom domains and unvalidated domains without retaining details."""
+        items = await self._async_get_proxy_list(_PROXY_DOMAINS_PATH)
+        domain_ids: set[str] = set()
+        unvalidated: int | None = 0
+        for item in items:
+            domain = _require_mapping(item, "proxy domain")
+            kind = domain.get("type")
+            if kind == "free":
+                continue
+            if kind != "custom":
+                raise NetBirdSchemaError("NetBird proxy domain type is invalid")
+            domain_id = _required_identifier(domain, "proxy domain")
+            if domain_id in domain_ids:
+                raise NetBirdSchemaError("NetBird proxy domain id is duplicated")
+            domain_ids.add(domain_id)
+            validated = _reported_bool(domain.get("validated"))
+            if validated is None:
+                unvalidated = None
+            elif unvalidated is not None:
+                unvalidated += int(not validated)
+        return NetBirdProxyDomains(len(domain_ids), unvalidated)
 
     async def async_get_audit_events(self) -> tuple[NetBirdAuditRecord, ...]:
         """Return bounded audit identities, timestamps and allowlisted codes."""

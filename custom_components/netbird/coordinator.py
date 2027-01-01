@@ -30,6 +30,7 @@ _LOGGER = logging.getLogger(__name__)
 _FAILURE_MESSAGES = {
     "insufficient_permissions": "NetBird permission denied",
     "invalid_response": "NetBird response is invalid",
+    "endpoint_unavailable": "NetBird endpoint is unavailable",
     "cannot_connect": "NetBird connection failed",
     "unknown": "Unexpected NetBird failure",
 }

@@ -1,10 +1,10 @@
 <!-- ha-marketplace:exclude-start -->
-<!-- netbird-doc-contract: {"release":"1.3.0-rc.2","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version","/api/events/audit"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.4.0-rc.1","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version","/api/events/audit","/api/reverse-proxies/clusters","/api/reverse-proxies/domains"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 # NetBird HA Monitor
 
 <img align="right" src="custom_components/netbird/brand/icon.png" width="56" alt="NetBird">
 
-[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.3.0-rc.2 notes](docs/releases/v1.3.0-rc.2.md) · [MIT](LICENSE)
+[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.4.0-rc.1 notes](docs/releases/v1.4.0-rc.1.md) · [MIT](LICENSE)
 <!-- ha-marketplace:exclude-end -->
 
 **English** · [Українською](https://github.com/rodion981/ha-netbird/blob/main/README.uk.md)
@@ -106,6 +106,14 @@ The first successful collection establishes a silent baseline. The account's **A
 
 The response is limited to 8 MiB decompressed and 10,000 rows. Home Assistant stores up to 2,048 event IDs and timestamps per account. The **Audit history gap** sensor flags loss of overlap, ambiguous history boundaries, potential delivery interruption across restart and bursts exceeding 32 published events per poll. After loss of overlap, the integration establishes a new silent baseline. Failed refreshes leave the checkpoint intact. Delivery is best effort because NetBird supplies a bounded window without a cursor.
 
+## Reverse Proxy monitoring
+
+Enable **Reverse Proxy monitoring** under the account's **Configure** dialog. It starts disabled and uses the existing PAT on NetBird Cloud or your self-hosted Management server. The PAT needs read access to Services. Home Assistant displays counts for visible and online clusters, connected proxies, custom domains and unverified custom domains.
+
+The integration checks each list once in the background after loading, then polls clusters every five minutes and domains every six hours. Without the option, it sends zero Reverse Proxy requests. A missing cluster `online` field leaves the online count unknown. Domain verification reflects the status recorded by NetBird. Current DNS, TLS, and backend reachability require separate checks. The integration keeps only aggregate counts. [NetBird Services API](https://docs.netbird.io/api/resources/services) · [NetBird custom domains](https://docs.netbird.io/manage/reverse-proxy/custom-domains)
+
+Older self-hosted releases may omit the cluster endpoint or return only active clusters. The total always counts the rows visible to this account in the API. [Self-hosted 0.65.0 routes](https://github.com/netbirdio/netbird/blob/v0.65.0/management/internals/modules/reverseproxy/manager/api.go#L23-L39) · [Self-hosted 0.71.0 handler](https://github.com/netbirdio/netbird/blob/v0.71.0/management/internals/modules/reverseproxy/service/manager/api.go#L181-L212)
+
 ## Single card or full dashboard
 
 **For an existing dashboard**, copy the [English card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.yaml) or [Ukrainian card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.uk.yaml). Edit the dashboard, choose **Add card → Manual**, paste the entire YAML into the card editor and save. No manual `entity_id` settings are needed.
@@ -145,7 +153,7 @@ To remove an account, delete its entry in **Settings → Devices & services**. R
 
 ## Upgrade or uninstall
 
-Back up Home Assistant before upgrading. To try this release candidate, select [`v1.3.0-rc.2`](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.2) explicitly in HACS. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
+Back up Home Assistant before upgrading. After publication, select [`v1.4.0-rc.1`](https://github.com/rodion981/ha-netbird/releases/tag/v1.4.0-rc.1) explicitly in HACS to try this release candidate. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
 
 After removing all accounts, uninstall the project from Marketplace or HACS. For manual installations, remove only `custom_components/netbird` and restart.
 
@@ -162,6 +170,8 @@ The integration uses five core [Management API](https://docs.netbird.io/api/guid
 - `GET /api/peers/{id}/accessible-peers` (selected peers only)
 - `GET /api/instance/version` (self-hosted Management monitoring only)
 - `GET /api/events/audit` (audit monitoring only)
+- `GET /api/reverse-proxies/clusters` (Reverse Proxy monitoring only)
+- `GET /api/reverse-proxies/domains` (Reverse Proxy monitoring only)
 
 Group membership comes from the peer list. Legacy Routes, MSP tenant selection, discovery, mTLS and traffic metrics are outside the scope of this integration.
 

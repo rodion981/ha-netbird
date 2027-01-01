@@ -32,7 +32,12 @@
       "resource_address": {"default": "mdi:ip-network"},
       "resource_type": {"default": "mdi:shape"},
       "visible_peer_map_count": {"default": "mdi:lan-connect"},
-      "pinned_client_version_mismatch_count": {"default": "mdi:package-variant-closed"}
+      "pinned_client_version_mismatch_count": {"default": "mdi:package-variant-closed"},
+      "proxy_cluster_count": {"default": "mdi:server-network"},
+      "proxy_online_cluster_count": {"default": "mdi:server"},
+      "proxy_connected_count": {"default": "mdi:lan-connect"},
+      "proxy_custom_domain_count": {"default": "mdi:web"},
+      "proxy_unvalidated_domain_count": {"default": "mdi:alert-circle-outline"}
     },
     "update": {
       "management_version": {"default": "mdi:update"}

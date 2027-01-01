@@ -18,13 +18,20 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from .api import (
     NetBirdAuthenticationError,
     NetBirdDataError,
+    NetBirdEndpointUnavailableError,
     NetBirdPermissionError,
     NetBirdRateLimitError,
     NetBirdUpdateError,
 )
 from .const import API_TIMEOUT_SECONDS, DOMAIN
 from .coordinator import NetBirdCoordinator, NetBirdRefreshError
-from .models import NetBirdAccount, NetBirdAccountSettings, NetBirdManagementVersion
+from .models import (
+    NetBirdAccount,
+    NetBirdAccountSettings,
+    NetBirdManagementVersion,
+    NetBirdProxyClusters,
+    NetBirdProxyDomains,
+)
 from .options import MonitoringOptions
 
 if TYPE_CHECKING:
@@ -36,6 +43,8 @@ _LOGGER = logging.getLogger(__name__)
 MAP_INTERVAL = 15 * 60
 SETTINGS_INTERVAL = 6 * 60 * 60
 VERSION_INTERVAL = 12 * 60 * 60
+PROXY_CLUSTER_INTERVAL = 5 * 60
+PROXY_DOMAIN_INTERVAL = 6 * 60 * 60
 _MAP_CONCURRENCY = 2
 # Allow the scheduled refresh its request timeout before expiring the snapshot.
 _SETTINGS_MAX_AGE = timedelta(seconds=SETTINGS_INTERVAL + API_TIMEOUT_SECONDS + 1)
@@ -51,6 +60,8 @@ class NetBirdMonitorCoordinator[SnapshotT](NetBirdCoordinator[SnapshotT]):
         name: str,
         interval: int,
         fetch: Callable[[], Coroutine[Any, Any, SnapshotT]],
+        *,
+        access_retry_interval: int | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -62,32 +73,50 @@ class NetBirdMonitorCoordinator[SnapshotT](NetBirdCoordinator[SnapshotT]):
         )
         self._interval = interval
         self._fetch = fetch
+        self._access_retry_interval = access_retry_interval
         self._retry_at = 0.0
+        self._retry_reason = "cannot_connect"
 
     @override
     async def _async_fetch_data(self) -> SnapshotT:
         if (remaining := self._retry_at - self.hass.loop.time()) > 0:
-            raise NetBirdRefreshError("cannot_connect", retry_after=remaining + 1)
+            raise NetBirdRefreshError(self._retry_reason, retry_after=remaining + 1)
+        failure: NetBirdRefreshError | ConfigEntryAuthFailed
         try:
             return await self._fetch()
         except NetBirdAuthenticationError:
-            raise ConfigEntryAuthFailed(
+            failure = ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
-            ) from None
-        except NetBirdPermissionError:
-            raise NetBirdRefreshError("insufficient_permissions") from None
+            )
+        except (NetBirdPermissionError, NetBirdEndpointUnavailableError) as err:
+            reason = (
+                "insufficient_permissions"
+                if isinstance(err, NetBirdPermissionError)
+                else "endpoint_unavailable"
+            )
+            if self._access_retry_interval is None:
+                failure = NetBirdRefreshError(reason)
+            else:
+                self._retry_reason = reason
+                self._retry_at = self.hass.loop.time() + self._access_retry_interval
+                failure = NetBirdRefreshError(
+                    reason, retry_after=self._access_retry_interval + 1
+                )
         except NetBirdDataError:
-            raise NetBirdRefreshError("invalid_response") from None
+            failure = NetBirdRefreshError("invalid_response")
         except NetBirdRateLimitError as err:
             delay = err.retry_delay(self._interval)
-            if err.from_cooldown:
-                raise NetBirdRefreshError("cannot_connect", retry_after=delay) from None
-            self._retry_at = self.hass.loop.time() + delay
-            raise NetBirdRefreshError("cannot_connect", retry_after=delay + 1) from None
+            if not err.from_cooldown:
+                self._retry_reason = "cannot_connect"
+                self._retry_at = self.hass.loop.time() + delay
+                delay += 1
+            failure = NetBirdRefreshError("cannot_connect", retry_after=delay)
         except NetBirdUpdateError:
-            raise NetBirdRefreshError("cannot_connect") from None
+            failure = NetBirdRefreshError("cannot_connect")
         except Exception:
-            raise NetBirdRefreshError("unknown") from None
+            failure = NetBirdRefreshError("unknown")
+        # HA retains the error. Drop the original traceback and API payload frames.
+        raise failure
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +236,28 @@ class NetBirdMonitoring:
         self._pollers: list[NetBirdCoordinator[Any]] = list(self.maps.values())
         if self.management is not None:
             self._pollers.append(self.management)
+        self.proxy_clusters: NetBirdMonitorCoordinator[NetBirdProxyClusters] | None = (
+            None
+        )
+        self.proxy_domains: NetBirdMonitorCoordinator[NetBirdProxyDomains] | None = None
+        if self.options.reverse_proxy:
+            self.proxy_clusters = NetBirdMonitorCoordinator(
+                hass,
+                entry,
+                "NetBird Reverse Proxy clusters",
+                PROXY_CLUSTER_INTERVAL,
+                client.async_get_proxy_clusters,
+                access_retry_interval=PROXY_DOMAIN_INTERVAL,
+            )
+            self.proxy_domains = NetBirdMonitorCoordinator(
+                hass,
+                entry,
+                "NetBird Reverse Proxy domains",
+                PROXY_DOMAIN_INTERVAL,
+                client.async_get_proxy_domains,
+                access_retry_interval=PROXY_DOMAIN_INTERVAL,
+            )
+            self._pollers.extend((self.proxy_clusters, self.proxy_domains))
 
     @callback
     def async_start(self, hass: HomeAssistant, entry: NetBirdConfigEntry) -> None:

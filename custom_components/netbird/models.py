@@ -61,6 +61,23 @@ class NetBirdManagementVersion:
 
 
 @dataclass(frozen=True, slots=True)
+class NetBirdProxyClusters:
+    """Aggregate cluster counts without retaining addresses or identifiers."""
+
+    total: int
+    online: int | None
+    connected_proxies: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class NetBirdProxyDomains:
+    """Aggregate custom-domain counts without retaining private names."""
+
+    total: int
+    unvalidated: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class NetBirdPeerLocalFlags:
     """Selected client local settings as reported by Management."""
 
