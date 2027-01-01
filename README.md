@@ -1,19 +1,19 @@
 <!-- ha-marketplace:exclude-start -->
-<!-- netbird-doc-contract: {"release":"1.3.0-rc.2","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version","/api/events/audit"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
+<!-- netbird-doc-contract: {"release":"1.3.0","endpoints":["/api/accounts","/api/peers","/api/networks","/api/networks/{id}/resources","/api/networks/{id}/routers","/api/peers/{id}/accessible-peers","/api/instance/version","/api/events/audit"],"group_router_resolution":"supported","evidence":["mocked-tests","hosted-ci","manual-live"],"distribution":["hacs-default","hacs-custom","manual"],"branding":"included"} -->
 # NetBird HA Monitor
 
 <img align="right" src="custom_components/netbird/brand/icon.png" width="56" alt="NetBird">
 
-[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.3.0-rc.2 notes](docs/releases/v1.3.0-rc.2.md) · [MIT](LICENSE)
+[![CI](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml/badge.svg)](https://github.com/rodion981/ha-netbird/actions/workflows/ci.yml) · [v1.3.0 notes](docs/releases/v1.3.0.md) · [MIT](LICENSE)
 <!-- ha-marketplace:exclude-end -->
 
-**English** · [Українською](https://github.com/rodion981/ha-netbird/blob/main/README.uk.md)
+**English** · [Українською](https://github.com/rodion981/ha-netbird/blob/v1.3.0/README.uk.md)
 
 Monitor **NetBird Cloud** or a **self-hosted NetBird server** from Home Assistant. See which peers are connected, when they were last seen and which network resources have a connected routing peer.
 
 This community integration is read-only. It does not join Home Assistant to your VPN, change NetBird settings or test traffic between devices.
 
-![NetBird dashboard showing three connected peers, network routing and an expired login](https://raw.githubusercontent.com/rodion981/ha-netbird/main/docs/screenshots/dashboard-en.png)
+![NetBird dashboard showing three connected peers, network routing and an expired login](https://raw.githubusercontent.com/rodion981/ha-netbird/v1.3.0/docs/screenshots/dashboard-en.png)
 
 _Home Assistant dashboard with demo data_
 
@@ -74,7 +74,7 @@ The **Accessible peers** sensor reports the server value. The [NetBird v0.85.1 p
 
 ### Peer Security & Network Health
 
-These features are included in `v1.1.0-rc.2`. The stable release is [v1.0.6](https://github.com/rodion981/ha-netbird/releases/tag/v1.0.6).
+These features are available in [v1.3.0](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0).
 
 - Account sensors count expired logins, pending approvals and peers reporting disabled firewall management among peers visible to the token. Each exact total is `unknown` if any visible peer's corresponding value is unknown. A collection problem sensor reports peer and topology collection failures and the number of incomplete topology sections in its attributes.
 - An optional, disabled-by-default setup settings snapshot shows its capture time and selected login, inactivity, automatic update and post-quantum settings. It is captured at setup or reload, not refreshed during normal polling.
@@ -82,11 +82,11 @@ These features are included in `v1.1.0-rc.2`. The stable release is [v1.0.6](htt
 - Optional peer diagnostics, disabled by default, report `disable_dns`, `disable_client_routes`, `disable_firewall` and `server_ssh_allowed`. The last is distinct from the existing SSH setting. A default `false` from older or unknown client versions is treated as unknown. These flags do not prove protection or reachability.
 - Missing peers remain unavailable and keep their registry settings indefinitely. In Repairs, follow the local account and candidate device links. Verify each deletion as a NetBird administrator before confirming the entire list. Cleanup requires ten further successful polls. Reload, a changed peer list, a failed peer or topology refresh, incomplete router data or a direct router conflict cancels consent. During uncertainty, `collection_problem` reports `peer_visibility_incomplete` and security totals and redundancy are unknown. Peer counts describe visible peers only. Partial access loss without prior inventory can go undetected.
 
-The request budget is one peer request per 60 seconds and `1 + 2N` topology requests per five minutes. Settings are captured during the existing account request at setup. See the [release notes](docs/releases/v1.1.0-rc.2.md).
+The request budget is one peer request per 60 seconds and `1 + 2N` topology requests per five minutes. Settings are captured during the existing account request at setup. See the [release notes](docs/releases/v1.3.0.md).
 
 ## Advanced Monitoring
 
-In `v1.2.0-rc.1`, open your NetBird entry's **Configure** dialog under **Settings → Devices & services**. Each account starts with all optional monitoring disabled. Saving changes reloads that entry. Initial setup still uses the same credentials and checks.
+Open your NetBird entry's **Configure** dialog under **Settings → Devices & services**. Each account starts with all optional monitoring disabled. Saving changes reloads that entry. Initial setup still uses the same credentials and checks.
 
 | Option | Entity and meaning |
 | --- | --- |
@@ -100,7 +100,7 @@ Each selected map adds one GET per 15 minutes with at most two requests running 
 
 ## Audit Events
 
-The [`v1.3.0-rc.2` candidate](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.2) adds **Monitor audit events** under the account's **Configure** dialog. It starts disabled. Enable it with a service-user PAT permitted to read Events. The integration performs one background GET after loading and one GET every 15 minutes while polling is enabled. Permission or endpoint failures leave the core monitoring available.
+The account's **Configure** dialog includes **Monitor audit events**. It starts disabled. Enable it with a service-user PAT permitted to read Events. The integration performs one background GET after loading and one GET every 15 minutes while polling is enabled. Permission or endpoint failures leave the core monitoring available.
 
 The first successful collection establishes a silent baseline. The account's **Audit event** entity publishes selected peer enrollment, deletion, login expiry and approval events, plus policy and network changes. Each event contains the allowlisted NetBird activity code, event ID and source timestamp. Actor data, target identifiers, descriptions and metadata are discarded. Home Assistant Recorder can retain the published fields.
 
@@ -108,15 +108,15 @@ The response is limited to 8 MiB decompressed and 10,000 rows. Home Assistant st
 
 ## Single card or full dashboard
 
-**For an existing dashboard**, copy the [English card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.yaml) or [Ukrainian card](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-card.uk.yaml). Edit the dashboard, choose **Add card → Manual**, paste the entire YAML into the card editor and save. No manual `entity_id` settings are needed.
+**For an existing dashboard**, copy the [English card](https://github.com/rodion981/ha-netbird/blob/v1.3.0/examples/netbird-card.yaml) or [Ukrainian card](https://github.com/rodion981/ha-netbird/blob/v1.3.0/examples/netbird-card.uk.yaml). Edit the dashboard, choose **Add card → Manual**, paste the entire YAML into the card editor and save. No manual `entity_id` settings are needed.
 
 The card lists up to five peers per account, prioritizing peers without a confirmed connection. Resource and router counts show enabled / total.
 
-<img src="https://raw.githubusercontent.com/rodion981/ha-netbird/main/docs/screenshots/card-en.png" width="420" alt="Standalone NetBird card showing account totals and peer status with demo data">
+<img src="https://raw.githubusercontent.com/rodion981/ha-netbird/v1.3.0/docs/screenshots/card-en.png" width="420" alt="Standalone NetBird card showing account totals and peer status with demo data">
 
 **For a separate dashboard**, you can also enable IPv6, hostname, DNS label and OS sensors on a peer’s device page. Online and offline peers are sorted by name. Warnings include expired logins, pending approvals and unknown or unavailable connections. Only positive accessible-peer counts and enabled SSH or ephemeral flags are shown.
 
-Choose the [English YAML](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-dashboard.yaml) or [Ukrainian YAML](https://github.com/rodion981/ha-netbird/blob/main/examples/netbird-dashboard.uk.yaml). Create a **new, empty dashboard**, enter edit mode and choose **⋮ → Raw configuration editor**. Paste the raw YAML and save. Pasting the file into an existing dashboard replaces its configuration.
+Choose the [English YAML](https://github.com/rodion981/ha-netbird/blob/v1.3.0/examples/netbird-dashboard.yaml) or [Ukrainian YAML](https://github.com/rodion981/ha-netbird/blob/v1.3.0/examples/netbird-dashboard.uk.yaml). Create a **new, empty dashboard**, enter edit mode and choose **⋮ → Raw configuration editor**. Paste the raw YAML and save. Pasting the file into an existing dashboard replaces its configuration.
 
 The native Sections dashboard uses `netbird_key` to find entities, groups summaries by account and respects custom device names. No third-party cards are required. Dashboard examples are updated separately from the integration.
 
@@ -145,7 +145,7 @@ To remove an account, delete its entry in **Settings → Devices & services**. R
 
 ## Upgrade or uninstall
 
-Back up Home Assistant before upgrading. To try this release candidate, select [`v1.3.0-rc.2`](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.2) explicitly in HACS. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
+Back up Home Assistant before upgrading. Select the stable [`v1.3.0`](https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0) in HACS. On 2026.11 and later, use **Settings → Updates**. On earlier versions, update through HACS. For a manual upgrade, replace the integration folder with the new release and restart. Follow any restart prompt under **Settings → System → Repairs**.
 
 After removing all accounts, uninstall the project from Marketplace or HACS. For manual installations, remove only `custom_components/netbird` and restart.
 

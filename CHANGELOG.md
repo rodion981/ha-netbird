@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-01
+
+### Added
+
+- Account-level peer security and collection health sensors, network policy and routing redundancy indicators, and bilingual dashboards with standalone NetBird cards.
+- Optional peer maps, account settings refresh, estimated SSO deadlines, pinned client version comparison, and self-hosted Management version monitoring.
+- Opt-in audit events with a silent initial snapshot, bounded deduplication, and a history gap diagnostic.
+
+### Changed
+
+- Peer registry cleanup requires confirmation in Repairs and ten subsequent successful polls. Uncertain visibility or incomplete topology can cancel cleanup.
+
+### Fixed
+
+- Apply a shared API cooldown per origin and PAT, cancel pending refreshes on unload, and load peers while the initial topology request runs in the background.
+- Recognize SemVer prerelease and build metadata in client versions. Avoid recurring audit gap warnings for unchanged windows.
+
 ## [1.3.0-rc.2] - 2026-12-25
 
 ### Fixed
@@ -203,6 +220,7 @@ Peer Security & Network Health. This release candidate requires Home Assistant 2
 - Requests use Home Assistant's shared async HTTP session and a 10-second timeout.
 - Logs and diagnostics exclude tokens, raw API responses, private addresses, and peer identities.
 
+[1.3.0]: https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0
 [1.3.0-rc.2]: https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.2
 [1.3.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.3.0-rc.1
 [1.2.0-rc.1]: https://github.com/rodion981/ha-netbird/releases/tag/v1.2.0-rc.1
